@@ -21,8 +21,15 @@
     </header>
     <p id="banner" class="banner" hidden></p>
     <div class="layout">
-      <nav id="sources" aria-label="Sources"></nav>
+      <aside id="map-panel" aria-label="RTK location">
+        <div class="section-head">
+          <h2>RTK</h2>
+          <p id="map-note"></p>
+        </div>
+        <div id="map-host"></div>
+      </aside>
       <div class="main-col">
+        <nav id="sources" aria-label="Sources"></nav>
         <section class="log-wrap">
           <div class="section-head">
             <h2>Log</h2>
@@ -40,6 +47,6 @@
       <aside id="views" aria-label="Tailnet views"></aside>
     </div>
     <footer id="foot"></footer>
-    <script src="/app.js"></script>
+    <script src="/app.js" type="module"></script>
   </body>
 </html>

@@ -1,3 +1,5 @@
+import { googleMapEmbed, googleMapLink, latestRtkFix } from "/map.js";
+
 const STATUS = {
   online: "live",
   reported: "reported",
@@ -39,8 +41,11 @@ const logEl = document.querySelector("#log");
 const logNote = document.querySelector("#log-note");
 const readingEl = document.querySelector("#reading-body");
 const viewsEl = document.querySelector("#views");
+const mapHost = document.querySelector("#map-host");
+const mapNote = document.querySelector("#map-note");
 const foot = document.querySelector("#foot");
 let viewKey = "";
+let mapKey = "";
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -247,6 +252,42 @@ function renderReading() {
   }
 }
 
+function renderMap() {
+  const fix = latestRtkFix(board?.signals || []);
+  if (!fix) {
+    mapKey = "";
+    mapNote.textContent = "Waiting for a fix";
+    if (mapHost.dataset.state === "empty") return;
+    mapHost.dataset.state = "empty";
+    mapHost.replaceChildren(el("p", { class: "map-empty" }, [
+      "No RTK position yet. The map updates when the RTK bot posts a latitude and longitude.",
+    ]));
+    return;
+  }
+  const key = `${fix.lat.toFixed(6)},${fix.lon.toFixed(6)}`;
+  const detail = [key];
+  if (fix.quality != null && fix.quality !== "") detail.push(String(fix.quality));
+  if (fix.satellites != null && fix.satellites !== "") detail.push(`${fix.satellites} sats`);
+  mapNote.textContent = detail.join(" · ");
+  if (key === mapKey && mapHost.dataset.state === "map") return;
+  mapKey = key;
+  mapHost.dataset.state = "map";
+  const src = googleMapEmbed(fix.lat, fix.lon);
+  const href = googleMapLink(fix.lat, fix.lon);
+  mapHost.replaceChildren(
+    el("iframe", {
+      class: "map-canvas",
+      src,
+      title: `RTK position ${key}`,
+      loading: "eager",
+      referrerpolicy: "no-referrer-when-downgrade",
+    }),
+    el("p", { class: "map-open" }, [
+      el("a", { href, target: "_blank", rel: "noopener noreferrer" }, ["Open in Google Maps"]),
+    ]),
+  );
+}
+
 function renderViews() {
   const views = board?.views || [];
   const key = views.map((view) => view.url).join("|");
@@ -292,6 +333,7 @@ function render() {
   renderBanner();
   renderCounts();
   renderSources();
+  renderMap();
   renderLog();
   renderReading();
   renderViews();

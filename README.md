@@ -51,9 +51,24 @@ npm start
 
 The board polls `GET /api/cameras` every 15 seconds and files one row per camera: preset, size, frame rate, and frame age. It does not pull JPEGs. Set `POLL_MS` to change the interval. A redirect from the camera host is refused.
 
+## RTK map
+
+The left side is a Google Map of the latest RTK fix. That does not need its own MCP server. The RTK bot already exposes the position, and the board draws whatever fix it has received.
+
+Post the fix the RTK bot reports:
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"rtk","title":"Fix fixed","payload":{"lat":0,"lon":0,"quality":"fixed","satellites":12,"ntrip":"streaming"}}'
+```
+
+`publish_signal` with `source` set to `rtk` does the same thing. A `lat` and `lon` on `RTK_STATUS_URL` does too. Until one of those arrives, the map says it is waiting. Sample rows are not plotted.
+
 ## RTK
 
-Post fixes to `/api/ingest` with `source` set to `rtk`. Latitude, longitude, quality, satellites, and NTRIP status render in the reading pane.
+Post fixes to `/api/ingest` with `source` set to `rtk`. Latitude, longitude, quality, satellites, and NTRIP status render in the reading pane and on the map.
 
 If the receiver already has an HTTP status URL, set `RTK_STATUS_URL`. `RTK_STATUS_TOKEN` is sent as a bearer token when it is set. The poller reads `lat` / `latitude`, `lon` / `longitude`, `satellites`, `quality` / `fix`, and `ntrip`.
 

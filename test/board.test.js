@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { pollOnce } from "../src/pollers.js";
 import { browserViews } from "../src/views.js";
+import { googleMapEmbed, latestRtkFix } from "../public/map.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "signal-board-"));
 process.env.BOARD_DATA_DIR = dir;
@@ -47,6 +48,29 @@ test("health and the first board are sample readings for the known bots", async 
     "http://100.109.182.59:8080/",
     "http://100.109.182.59:8081/",
   ]);
+});
+
+test("the map uses the newest real RTK fix", () => {
+  const fix = latestRtkFix([
+    { sample: true, sourceId: "rtk", payload: { lat: 1, lon: 2 } },
+    { sample: false, sourceId: "weather", payload: { lat: 10, lon: 10 } },
+    { sample: false, sourceId: "rtk", payload: { lat: "north", lon: -82.4 } },
+    {
+      sample: false,
+      sourceId: "rtk",
+      payload: { lat: 28.2, lon: -82.4, quality: "fixed", satellites: 12 },
+      updatedAt: "2026-11-30T13:20:00.000Z",
+    },
+  ]);
+  assert.equal(fix.lat, 28.2);
+  assert.equal(fix.lon, -82.4);
+  assert.equal(fix.quality, "fixed");
+  assert.equal(
+    googleMapEmbed(fix.lat, fix.lon),
+    "https://www.google.com/maps?q=28.200000%2C-82.400000&z=18&output=embed",
+  );
+  assert.equal(googleMapEmbed(91, 0), null);
+  assert.equal(latestRtkFix([]), null);
 });
 
 test("view urls stay on http or https", () => {
