@@ -44,6 +44,12 @@ export const CATALOG = [
     kind: "external",
     summary: "Nearby conditions from Open-Meteo when latitude and longitude are set.",
   },
+  {
+    id: "bmp280",
+    name: "BMP280",
+    kind: "bot",
+    summary: "Temperature, barometric pressure, and altitude from the BMP280.",
+  },
 ];
 
 const CATALOG_IDS = new Set(CATALOG.map((source) => source.id));
@@ -82,6 +88,13 @@ const SAMPLES = [
     source: "agents",
     title: "No agent note posted",
     body: "Sample row. Other bots publish a title and a short reading with the ingest token or the MCP tool.",
+    payload: { sample: true },
+  },
+  {
+    id: "sample-bmp280",
+    source: "bmp280",
+    title: "No BMP280 reading posted",
+    body: "Sample row. Temperature, pressure, and altitude show on the BMP280 page when a reading is posted.",
     payload: { sample: true },
   },
 ];

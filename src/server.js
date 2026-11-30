@@ -63,7 +63,7 @@ function authorized(req) {
 
 async function serveStatic(res, pathname) {
   const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const file = path.resolve(publicDir, rel);
+  let file = path.resolve(publicDir, rel);
   if (file !== publicDir && !file.startsWith(publicDir + path.sep)) {
     send(res, 404, { error: "Not found." });
     return;
@@ -72,10 +72,19 @@ async function serveStatic(res, pathname) {
   try {
     info = await stat(file);
   } catch {
-    send(res, 404, { error: "Not found." });
-    return;
+    if (!path.extname(file)) {
+      const html = `${file}.html`;
+      if (html.startsWith(`${publicDir}${path.sep}`)) {
+        try {
+          info = await stat(html);
+          if (info.isFile()) file = html;
+        } catch {
+          info = undefined;
+        }
+      }
+    }
   }
-  if (!info.isFile()) {
+  if (!info || !info.isFile()) {
     send(res, 404, { error: "Not found." });
     return;
   }

@@ -40,7 +40,7 @@ test("health and the first board are sample readings for the known bots", async 
   assert.equal(snapshot.mode, "sample");
   assert.equal(snapshot.ingestEnabled, true);
   const names = snapshot.sources.map((source) => source.name).sort();
-  assert.deepEqual(names, ["Alexa", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
+  assert.deepEqual(names, ["Alexa", "BMP280", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "visionbot" && signal.sample), true);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "weather"), false);
   assert.deepEqual(snapshot.views.map((view) => view.label), ["100.109.182.59:8080", "100.109.182.59:8081"]);
@@ -71,6 +71,28 @@ test("the map uses the newest real RTK fix", () => {
   );
   assert.equal(googleMapEmbed(91, 0), null);
   assert.equal(latestRtkFix([]), null);
+});
+
+test("the BMP280 page reads temperature, pressure, and altitude", async () => {
+  const page = await fetch(`${base}/bmp280`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /BMP280/);
+  const { latestBmp280 } = await import("../public/bmp280.js");
+  const reading = latestBmp280([
+    { sample: true, sourceId: "bmp280", payload: { temperatureC: 1, pressureHpa: 1000 } },
+    { sample: false, sourceId: "rtk", payload: { temperatureC: 10 } },
+    {
+      sample: false,
+      sourceId: "bmp280",
+      payload: { temperatureC: 24.8, pressure: 101640, altitudeM: 18 },
+      updatedAt: "2026-11-30T13:30:00.000Z",
+    },
+  ]);
+  assert.equal(reading.tempC, 24.8);
+  assert.ok(Math.abs(reading.tempF - 76.64) < 0.01);
+  assert.ok(Math.abs(reading.pressureHpa - 1016.4) < 0.01);
+  assert.equal(reading.altitudeM, 18);
+  assert.equal(latestBmp280([{ sample: false, sourceId: "bmp280", payload: {} }]), null);
 });
 
 test("view urls stay on http or https", () => {

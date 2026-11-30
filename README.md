@@ -34,6 +34,19 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 Ingest stays off until `INGEST_TOKEN` is set. The token is never written into the page.
 
+## BMP280
+
+The middle of the board has a BMP280 page inside its own frame. It shows temperature, pressure, and altitude from the newest reading posted to the `bmp280` source. Sample rows are not shown.
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"bmp280","title":"Cabin air","payload":{"temperatureC":24.8,"pressureHpa":1016.4,"altitudeM":18}}'
+```
+
+`temperatureF`, `pressure` in pascals, and `altitudeFt` are accepted too. The same page is at `/bmp280`.
+
 ## Live views
 
 The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.
