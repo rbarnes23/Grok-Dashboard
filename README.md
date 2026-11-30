@@ -1,1 +1,93 @@
-# Grok-Dashboard
+# Signal board
+
+One place to read VisionBot, the RTK receiver, Alexa, other Grok bots, and outside signals such as weather.
+
+The page is a log. Each bot owns a source. A reading’s title is its slot: posting the same title again refreshes that row, and a new title keeps a separate row. Until something real arrives, the known bots show a sample row so the board has a shape.
+
+## Run
+
+```bash
+npm install
+INGEST_TOKEN=choose-a-long-token npm start
+```
+
+Open http://127.0.0.1:4173
+
+`PORT` changes the port. The board listens on `0.0.0.0`.
+
+## Post a reading
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source": "rtk",
+    "title": "Fix fixed",
+    "body": "12 satellites, NTRIP streaming",
+    "level": "info",
+    "payload": { "lat": 0, "lon": 0, "satellites": 12, "quality": "fixed", "ntrip": "streaming" }
+  }'
+```
+
+`source` is an id such as `rtk`, `alexa`, `agents`, or a new one like `yard-bot`. A new id is added on its own. `level` is `info`, `warn`, or `alert`. `kind` for a new source is `camera`, `gnss`, `voice`, `agent`, `external`, `bot`, or `webhook`.
+
+Ingest stays off until `INGEST_TOKEN` is set. The token is never written into the page.
+
+## VisionBot cameras
+
+On a machine that can reach the Pi (the same tailnet as pi-cameras):
+
+```bash
+PI_CAMERAS_BASE_URL=http://100.x.x.x:8765 \
+PI_CAMERAS_TOKEN=the-token-from-the-pi \
+INGEST_TOKEN=choose-a-long-token \
+npm start
+```
+
+The board polls `GET /api/cameras` every 15 seconds and files one row per camera: preset, size, frame rate, and frame age. It does not pull JPEGs. Set `POLL_MS` to change the interval. A redirect from the camera host is refused.
+
+## RTK
+
+Post fixes to `/api/ingest` with `source` set to `rtk`. Latitude, longitude, quality, satellites, and NTRIP status render in the reading pane.
+
+If the receiver already has an HTTP status URL, set `RTK_STATUS_URL`. `RTK_STATUS_TOKEN` is sent as a bearer token when it is set. The poller reads `lat` / `latitude`, `lon` / `longitude`, `satellites`, `quality` / `fix`, and `ntrip`.
+
+## Weather
+
+```bash
+WEATHER_LAT=28.2 WEATHER_LON=-82.4 npm start
+```
+
+Conditions come from Open-Meteo. No key. Leave the variables unset and this source stays quiet.
+
+## MCP
+
+Cursor can read the board and publish to it:
+
+```json
+{
+  "mcpServers": {
+    "signal-board": {
+      "command": "node",
+      "args": ["/absolute/path/to/Grok-Dashboard/src/mcp.js"],
+      "env": {
+        "INGEST_TOKEN": "choose-a-long-token",
+        "PORT": "4173"
+      }
+    }
+  }
+}
+```
+
+If the board is already running, the MCP process attaches to it. Otherwise it starts the board and keeps stdio for the tools.
+
+Tools:
+
+- `list_sources` — each bot and whether it is live, stale, down, or still a sample
+- `recent_signals` — live readings, optionally one source
+- `publish_signal` — file a reading
+
+## What is stored
+
+Readings live in Postgres when `DATABASE_URL` is set, and in a local PGlite database under `data/` otherwise. Sample rows are replaced per source as soon as that source sends something real. Each source keeps its newest 100 live rows.

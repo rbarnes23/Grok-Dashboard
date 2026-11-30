@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Signal board</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div>
+        <p class="eyebrow">Field log</p>
+        <h1>Signal board</h1>
+        <p class="lede">VisionBot, the RTK receiver, Alexa, and any other bot that posts a reading.</p>
+      </div>
+      <div class="mast-meta">
+        <p id="clock"></p>
+        <p id="counts"></p>
+      </div>
+    </header>
+    <p id="banner" class="banner" hidden></p>
+    <div class="layout">
+      <nav id="sources" aria-label="Sources"></nav>
+      <section class="log-wrap">
+        <div class="section-head">
+          <h2>Log</h2>
+          <p id="log-note"></p>
+        </div>
+        <div id="log"></div>
+      </section>
+      <section id="reading" aria-live="polite">
+        <div class="section-head">
+          <h2>Reading</h2>
+        </div>
+        <div id="reading-body"></div>
+      </section>
+    </div>
+    <footer id="foot"></footer>
+    <script src="/app.js"></script>
+  </body>
+</html>
