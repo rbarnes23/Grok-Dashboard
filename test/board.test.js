@@ -6,6 +6,7 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { pollOnce } from "../src/pollers.js";
+import { browserViews } from "../src/views.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "signal-board-"));
 process.env.BOARD_DATA_DIR = dir;
@@ -41,6 +42,21 @@ test("health and the first board are sample readings for the known bots", async 
   assert.deepEqual(names, ["Alexa", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "visionbot" && signal.sample), true);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "weather"), false);
+  assert.deepEqual(snapshot.views.map((view) => view.label), ["100.109.182.59:8080", "100.109.182.59:8081"]);
+  assert.deepEqual(snapshot.views.map((view) => view.url), [
+    "http://100.109.182.59:8080/",
+    "http://100.109.182.59:8081/",
+  ]);
+});
+
+test("view urls stay on http or https", () => {
+  const views = browserViews({
+    VIEW_1_URL: "javascript:alert(1)",
+    VIEW_2_URL: "http://100.109.182.59:8081/cam",
+  });
+  assert.equal(views[0].url, "http://100.109.182.59:8080/");
+  assert.equal(views[1].url, "http://100.109.182.59:8081/cam");
+  assert.equal(views[1].label, "100.109.182.59:8081");
 });
 
 test("the page is the signal board", async () => {

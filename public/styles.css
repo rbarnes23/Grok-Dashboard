@@ -33,7 +33,7 @@ html, body {
 }
 
 body {
-  max-width: 1180px;
+  max-width: 1480px;
   margin: 0 auto;
   padding: 28px 22px 48px;
 }
@@ -99,9 +99,47 @@ h2 {
 
 .layout {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 300px;
+  grid-template-columns: 220px minmax(0, 1fr) 420px;
   gap: 28px;
   margin-top: 22px;
+  align-items: start;
+}
+
+#views {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.browser {
+  border: 1px solid var(--line);
+  background: #0c0e0b;
+  min-width: 0;
+}
+
+.browser-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.browser-bar a {
+  color: var(--live);
+  text-decoration: none;
+}
+
+.browser-frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border: 0;
+  background: #0c0e0b;
 }
 
 .section-head {
@@ -296,9 +334,13 @@ footer code {
   color: var(--ink);
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1100px) {
   .layout { grid-template-columns: 200px minmax(0, 1fr); }
-  #reading { grid-column: 1 / -1; }
+  #views {
+    grid-column: 1 / -1;
+    flex-direction: row;
+  }
+  .browser { flex: 1; }
 }
 
 @media (max-width: 720px) {
@@ -307,5 +349,6 @@ footer code {
   .mast { flex-direction: column; align-items: flex-start; }
   .mast-meta { text-align: left; }
   .layout { grid-template-columns: 1fr; }
+  #views { flex-direction: column; }
   .log-row { grid-template-columns: 76px 1fr; }
 }

@@ -22,19 +22,22 @@
     <p id="banner" class="banner" hidden></p>
     <div class="layout">
       <nav id="sources" aria-label="Sources"></nav>
-      <section class="log-wrap">
-        <div class="section-head">
-          <h2>Log</h2>
-          <p id="log-note"></p>
-        </div>
-        <div id="log"></div>
-      </section>
-      <section id="reading" aria-live="polite">
-        <div class="section-head">
-          <h2>Reading</h2>
-        </div>
-        <div id="reading-body"></div>
-      </section>
+      <div class="main-col">
+        <section class="log-wrap">
+          <div class="section-head">
+            <h2>Log</h2>
+            <p id="log-note"></p>
+          </div>
+          <div id="log"></div>
+        </section>
+        <section id="reading" aria-live="polite">
+          <div class="section-head">
+            <h2>Reading</h2>
+          </div>
+          <div id="reading-body"></div>
+        </section>
+      </div>
+      <aside id="views" aria-label="Tailnet views"></aside>
     </div>
     <footer id="foot"></footer>
     <script src="/app.js"></script>

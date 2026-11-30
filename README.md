@@ -34,6 +34,10 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 Ingest stays off until `INGEST_TOKEN` is set. The token is never written into the page.
 
+## Live views
+
+The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.
+
 ## VisionBot cameras
 
 On a machine that can reach the Pi (the same tailnet as pi-cameras):

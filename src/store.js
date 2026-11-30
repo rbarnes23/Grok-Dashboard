@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { iso, sql } from "./db.js";
+import { browserViews } from "./views.js";
 
 const LEVELS = new Set(["info", "warn", "alert"]);
 const KINDS = new Set(["camera", "gnss", "voice", "agent", "external", "bot", "webhook"]);
@@ -318,6 +319,7 @@ export async function board() {
     ingestEnabled: Boolean(process.env.INGEST_TOKEN),
     sources: presentedSources,
     signals: presentedSignals,
+    views: browserViews(),
   };
 }
 

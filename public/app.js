@@ -38,7 +38,9 @@ const sourcesEl = document.querySelector("#sources");
 const logEl = document.querySelector("#log");
 const logNote = document.querySelector("#log-note");
 const readingEl = document.querySelector("#reading-body");
+const viewsEl = document.querySelector("#views");
 const foot = document.querySelector("#foot");
+let viewKey = "";
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -245,6 +247,32 @@ function renderReading() {
   }
 }
 
+function renderViews() {
+  const views = board?.views || [];
+  const key = views.map((view) => view.url).join("|");
+  if (key === viewKey && viewsEl.childElementCount === views.length) return;
+  viewKey = key;
+  viewsEl.replaceChildren();
+  for (const view of views) {
+    if (!/^https?:\/\//i.test(view.url)) continue;
+    const open = el("a", { href: view.url, target: "_blank", rel: "noopener noreferrer" }, ["Open"]);
+    const frame = el("iframe", {
+      class: "browser-frame",
+      src: view.url,
+      title: view.label,
+      loading: "lazy",
+      referrerpolicy: "no-referrer",
+    });
+    viewsEl.append(el("article", { class: "browser" }, [
+      el("div", { class: "browser-bar" }, [
+        el("span", {}, [view.label]),
+        open,
+      ]),
+      frame,
+    ]));
+  }
+}
+
 function renderFoot() {
   const ingest = board?.ingestEnabled
     ? "Ingest is on."
@@ -266,6 +294,7 @@ function render() {
   renderSources();
   renderLog();
   renderReading();
+  renderViews();
   renderFoot();
 }
 
