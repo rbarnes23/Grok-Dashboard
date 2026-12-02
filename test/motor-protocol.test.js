@@ -38,8 +38,10 @@ test("numbers three motors on the robot topics", () => {
 });
 
 test("parses encoder payloads and ignores anything that is not a number", () => {
-  assert.deepEqual(parseEncoder("177.7"), { raw: 177.7, position: 177.7 });
-  assert.deepEqual(parseEncoder(" 256.6\n"), { raw: 256.6, position: -103.4 });
+  assert.deepEqual(parseEncoder("177.7"), { raw: 177.7, position: -2.3 });
+  assert.deepEqual(parseEncoder(" 256.6\n"), { raw: 256.6, position: 76.6 });
+  assert.deepEqual(parseEncoder("0"), { raw: 0, position: 180 });
+  assert.deepEqual(parseEncoder("-180"), { raw: -180, position: 0 });
   assert.equal(parseEncoder("done"), null);
   assert.equal(parseEncoder(""), null);
   assert.equal(parseEncoder("   "), null);

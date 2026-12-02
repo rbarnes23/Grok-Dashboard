@@ -38,7 +38,8 @@ export function parseEncoder(payload) {
   if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return null;
   const raw = Number(trimmed);
   if (!Number.isFinite(raw)) return null;
-  const position = wrap180(raw);
+  // The magnetic encoder reports 180° behind the slider.
+  const position = wrap180(raw + 180);
   if (position === null) return null;
   return { raw, position };
 }

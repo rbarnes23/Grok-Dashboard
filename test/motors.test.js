@@ -83,7 +83,7 @@ test("slider commands are published and the encoder moves the reported position"
 
   watcher.publish("/ROBOT/MS/1", "177.7");
   const encoder = await until((message) => message.type === "encoder" && message.motor === 1);
-  assert.deepEqual(encoder, { type: "encoder", motor: 1, raw: 177.7, position: 177.7 });
+  assert.deepEqual(encoder, { type: "encoder", motor: 1, raw: 177.7, position: -2.3 });
 
   socket.send(JSON.stringify({ type: "set", motor: 1, position: 250 }));
   const rejected = await until((message) => message.type === "rejected" && message.motor === 1);
@@ -103,7 +103,7 @@ test("slider commands are published and the encoder moves the reported position"
 
   watcher.publish("/ROBOT/MS/2", "256.6");
   const wrapped = await until((message) => message.type === "encoder" && message.motor === 2);
-  assert.equal(wrapped.position, -103.4);
+  assert.equal(wrapped.position, 76.6);
   assert.deepEqual(seen, ["/ROBOT/S/1 180", "/ROBOT/S/2 -90"]);
 
   socket.close();

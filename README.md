@@ -49,7 +49,7 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 ## Motors
 
-The board has a Motors frame across the top of the log. Three sliders move motors 1, 2, and 3 from -180° to 180°, centered at 0°. Each name sits to the right of its slider. Releasing a slider publishes that angle, and the magnetic encoder reading moves only that slider.
+The board has a Motors frame across the top of the log. Three sliders move motors 1, 2, and 3 from -180° to 180°, centered at 0°. Each name sits to the right of its slider. Releasing a slider publishes that angle. The magnetic encoder reading is shifted by 180° and folded onto -180° to 180°, and only that slider moves to the result.
 
 - Motor 1 sends `/ROBOT/S/1` and reads `/ROBOT/MS/1`
 - Motor 2 sends `/ROBOT/S/2` and reads `/ROBOT/MS/2`
