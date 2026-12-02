@@ -155,7 +155,7 @@ h1 {
   gap: 16px;
 }
 
-.slider-row .slider-wrap { flex: 1; min-width: 0; }
+.slider-row .slider-col { flex: 1; min-width: 0; }
 
 .motor-title {
   margin: 0;
@@ -267,13 +267,26 @@ h1 {
 .slider-block { margin-top: 22px; }
 
 .scale {
-  display: flex;
-  justify-content: space-between;
+  position: relative;
+  height: 1.15em;
   color: var(--faint);
   font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
   font-size: 0.78rem;
-  padding: 0 10px;
 }
+
+.scale span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* Thumb centers travel from 14px to width-14px on a 28px thumb. */
+.scale span:nth-child(1) { left: 14px; }
+.scale span:nth-child(2) { left: calc(14px + 0.25 * (100% - 28px)); }
+.scale span:nth-child(3) { left: calc(14px + 0.5 * (100% - 28px)); }
+.scale span:nth-child(4) { left: calc(14px + 0.75 * (100% - 28px)); }
+.scale span:nth-child(5) { left: calc(100% - 14px); }
 
 .slider-wrap { position: relative; margin-top: 6px; }
 
