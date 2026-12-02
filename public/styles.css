@@ -145,15 +145,26 @@ h1 {
 
 .motor-head {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: baseline;
-  gap: 12px;
 }
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.slider-row .slider-wrap { flex: 1; min-width: 0; }
 
 .motor-title {
   margin: 0;
-  font-size: 1.15rem;
-  letter-spacing: -0.02em;
+  min-width: 6.2rem;
+  font-family: "Liberation Serif", "DejaVu Serif", Georgia, serif;
+  font-size: 1.55rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
 }
 
 .topics {
@@ -358,8 +369,10 @@ input[type="range"].settled::-moz-range-thumb {
   .readout, .motor .readout { font-size: 3.2rem; }
   .detail { max-width: none; }
   .dial svg, .motor .dial svg { width: 140px; height: 140px; }
-  .motor-head { flex-direction: column; align-items: center; }
+  .motor-head { justify-content: center; }
   .topics { text-align: center; }
+  .motor-title { min-width: 0; font-size: 1.25rem; }
+  .slider-row { gap: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

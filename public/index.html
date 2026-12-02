@@ -28,7 +28,6 @@
     <template id="motor-template">
       <section class="motor">
         <div class="motor-head">
-          <h2 class="motor-title"></h2>
           <p class="topics"></p>
         </div>
         <div class="hero">
@@ -62,20 +61,23 @@
           <div class="scale" aria-hidden="true">
             <span>-180</span><span>-90</span><span>0</span><span>90</span><span>180</span>
           </div>
-          <div class="slider-wrap">
-            <span class="center-notch" aria-hidden="true"></span>
-            <input
-              class="position"
-              type="range"
-              min="-180"
-              max="180"
-              step="1"
-              value="0"
-              aria-valuemin="-180"
-              aria-valuemax="180"
-              aria-valuenow="0"
-              aria-valuetext="0 degrees"
-            />
+          <div class="slider-row">
+            <div class="slider-wrap">
+              <span class="center-notch" aria-hidden="true"></span>
+              <input
+                class="position"
+                type="range"
+                min="-180"
+                max="180"
+                step="1"
+                value="0"
+                aria-valuemin="-180"
+                aria-valuemax="180"
+                aria-valuenow="0"
+                aria-valuetext="0 degrees"
+              />
+            </div>
+            <h2 class="motor-title"></h2>
           </div>
         </div>
       </section>
