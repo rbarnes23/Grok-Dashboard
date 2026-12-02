@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatCommand, parseEncoder, wrap180 } from "../server/protocol.js";
+import { formatCommand, motorList, parseEncoder, wrap180 } from "../server/protocol.js";
 
 test("formats whole-degree commands as plain integers", () => {
   assert.deepEqual(formatCommand(180), { position: 180, payload: "180" });
@@ -25,6 +25,16 @@ test("wraps encoder readings onto the slider without moving the ends", () => {
   assert.equal(wrap180(-200), 160);
   assert.equal(wrap180(360), 0);
   assert.equal(wrap180(177.7), 177.7);
+});
+
+test("numbers three motors on the robot topics", () => {
+  assert.deepEqual(motorList(3), [
+    { id: 1, commandTopic: "/ROBOT/S/1", feedbackTopic: "/ROBOT/MS/1" },
+    { id: 2, commandTopic: "/ROBOT/S/2", feedbackTopic: "/ROBOT/MS/2" },
+    { id: 3, commandTopic: "/ROBOT/S/3", feedbackTopic: "/ROBOT/MS/3" },
+  ]);
+  assert.equal(motorList(0), null);
+  assert.equal(motorList(9), null);
 });
 
 test("parses encoder payloads and ignores anything that is not a number", () => {

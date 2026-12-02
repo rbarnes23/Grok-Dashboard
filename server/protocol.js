@@ -19,6 +19,19 @@ export function wrap180(degrees) {
   return Math.round(wrapped * 10) / 10;
 }
 
+// Motor n commands /ROBOT/S/n and reports its encoder on /ROBOT/MS/n.
+export function motorList(count = 3) {
+  if (!Number.isInteger(count) || count < 1 || count > 8) return null;
+  return Array.from({ length: count }, (_, index) => {
+    const id = index + 1;
+    return {
+      id,
+      commandTopic: `/ROBOT/S/${id}`,
+      feedbackTopic: `/ROBOT/MS/${id}`,
+    };
+  });
+}
+
 export function parseEncoder(payload) {
   const text = Buffer.isBuffer(payload) ? payload.toString("utf8") : String(payload ?? "");
   const trimmed = text.trim();

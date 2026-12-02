@@ -4,81 +4,82 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>Motor position</title>
+    <title>Motor positions</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <main>
       <header>
         <div>
-          <p class="eyebrow">Motor 1</p>
-          <h1>Position</h1>
+          <p class="eyebrow">Robot</p>
+          <h1>Motors</h1>
         </div>
         <p class="status" id="status">
           <span class="dot" aria-hidden="true"></span>
           <span id="status-text">Connecting</span>
         </p>
       </header>
+      <p class="intro">Drag a slider and release to move that motor. Arrow keys step one degree. Each slider stays centered at 0 until you move it.</p>
+      <div id="motors"></div>
+    </main>
 
-      <section class="hero">
-        <div class="dial" aria-hidden="true">
-          <svg viewBox="0 0 200 200">
-            <circle class="ring" cx="100" cy="100" r="78" />
-            <g class="ticks" fill="none" stroke-linecap="round">
-              <line x1="100" y1="16" x2="100" y2="28" />
-              <line x1="172" y1="100" x2="184" y2="100" />
-              <line x1="16" y1="100" x2="28" y2="100" />
-              <line x1="100" y1="172" x2="100" y2="184" />
-            </g>
-            <g class="labels" fill="currentColor">
-              <text x="100" y="12" text-anchor="middle">0</text>
-              <text x="198" y="104" text-anchor="end">90</text>
-              <text x="2" y="104" text-anchor="start">-90</text>
-              <text x="100" y="198" text-anchor="middle">±180</text>
-            </g>
-            <g id="needle">
-              <line x1="100" y1="108" x2="100" y2="38" />
-              <circle cx="100" cy="100" r="5" />
-            </g>
-          </svg>
+    <template id="motor-template">
+      <section class="motor">
+        <div class="motor-head">
+          <h2 class="motor-title"></h2>
+          <p class="topics"></p>
         </div>
-
-        <div class="readout-block">
-          <p class="readout">
-            <span id="readout">0</span><sup class="unit">°</sup>
-          </p>
-          <p class="detail" id="detail">
-            Drag the slider and release to move the motor. Arrow keys step one degree.
-          </p>
-          <p class="encoder" id="encoder" aria-live="polite">Encoder has not reported yet.</p>
+        <div class="hero">
+          <div class="dial" aria-hidden="true">
+            <svg viewBox="0 0 200 200">
+              <circle class="ring" cx="100" cy="100" r="78" />
+              <g class="ticks" fill="none" stroke-linecap="round">
+                <line x1="100" y1="16" x2="100" y2="28" />
+                <line x1="172" y1="100" x2="184" y2="100" />
+                <line x1="16" y1="100" x2="28" y2="100" />
+                <line x1="100" y1="172" x2="100" y2="184" />
+              </g>
+              <g class="labels" fill="currentColor">
+                <text x="100" y="12" text-anchor="middle">0</text>
+                <text x="198" y="104" text-anchor="end">90</text>
+                <text x="2" y="104" text-anchor="start">-90</text>
+              </g>
+              <g class="needle">
+                <line x1="100" y1="108" x2="100" y2="38" />
+                <circle cx="100" cy="100" r="5" />
+              </g>
+            </svg>
+          </div>
+          <div class="readout-block">
+            <p class="readout"><span class="readout-value">0</span><sup class="unit">°</sup></p>
+            <p class="detail">Release to move this motor.</p>
+            <p class="encoder" aria-live="polite">Encoder has not reported yet.</p>
+          </div>
+        </div>
+        <div class="slider-block">
+          <div class="scale" aria-hidden="true">
+            <span>-180</span><span>-90</span><span>0</span><span>90</span><span>180</span>
+          </div>
+          <div class="slider-wrap">
+            <span class="center-notch" aria-hidden="true"></span>
+            <input
+              class="position"
+              type="range"
+              min="-180"
+              max="180"
+              step="1"
+              value="0"
+              aria-valuemin="-180"
+              aria-valuemax="180"
+              aria-valuenow="0"
+              aria-valuetext="0 degrees"
+            />
+          </div>
         </div>
       </section>
+    </template>
 
-      <div class="slider-block">
-        <div class="scale" aria-hidden="true">
-          <span>-180</span><span>-90</span><span>0</span><span>90</span><span>180</span>
-        </div>
-        <div class="slider-wrap">
-          <span class="center-notch" aria-hidden="true"></span>
-          <input
-            id="position"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0"
-            aria-label="Motor position in degrees"
-            aria-valuemin="-180"
-            aria-valuemax="180"
-            aria-valuenow="0"
-            aria-valuetext="0 degrees"
-          />
-        </div>
-      </div>
-
-      <p class="meta" id="topics"></p>
-    </main>
-    <noscript>This slider needs JavaScript to reach the motor.</noscript>
+    <noscript>These sliders need JavaScript to reach the motors.</noscript>
     <script src="/app.js" type="module"></script>
   </body>
 </html>

@@ -26,8 +26,8 @@ body {
 }
 
 main {
-  width: min(760px, calc(100% - 32px));
-  margin: 48px auto;
+  width: min(820px, calc(100% - 32px));
+  margin: 40px auto;
   padding: 28px 28px 22px;
   background: var(--panel);
   border: 1px solid var(--line);
@@ -76,6 +76,51 @@ h1 {
 .status.online .dot { background: var(--live); }
 .status.offline .dot { background: var(--offline); }
 
+.intro {
+  margin: 14px 0 0;
+  color: var(--muted);
+  line-height: 1.45;
+  max-width: 62ch;
+}
+
+.motor {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.motor-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.motor-title {
+  margin: 0;
+  font-size: 1.15rem;
+  letter-spacing: -0.02em;
+}
+
+.topics {
+  margin: 0;
+  color: var(--faint);
+  font-family: ui-monospace, "Cascadia Code", monospace;
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+.motor .hero {
+  grid-template-columns: 132px 1fr;
+  margin-top: 6px;
+  gap: 4px 16px;
+}
+
+.motor .dial svg { width: 132px; height: 132px; }
+.motor .readout { font-size: 3.6rem; }
+.motor .detail { margin-top: 6px; font-size: 0.98rem; }
+.motor .slider-block { margin-top: 2px; }
+
 .hero {
   display: grid;
   grid-template-columns: 190px 1fr;
@@ -109,7 +154,7 @@ h1 {
   font-family: ui-monospace, "Cascadia Code", monospace;
 }
 
-#needle {
+.needle {
   stroke: var(--amber);
   stroke-width: 3;
   stroke-linecap: round;
@@ -119,7 +164,7 @@ h1 {
   transition: transform 180ms ease-out;
 }
 
-#needle.instant { transition: none; }
+.needle.instant { transition: none; }
 
 .readout {
   margin: 0;
@@ -249,12 +294,14 @@ input[type="range"].settled::-moz-range-thumb {
 
 @media (max-width: 680px) {
   main { margin: 16px auto; padding: 22px 16px 16px; }
-  .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-  .readout { font-size: 4.2rem; }
+  .hero, .motor .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .readout, .motor .readout { font-size: 3.2rem; }
   .detail { max-width: none; }
-  .dial svg { width: 160px; height: 160px; }
+  .dial svg, .motor .dial svg { width: 140px; height: 140px; }
+  .motor-head { flex-direction: column; align-items: center; }
+  .topics { text-align: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #needle { transition: none; }
+  .needle { transition: none; }
 }

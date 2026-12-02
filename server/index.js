@@ -4,7 +4,7 @@ import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import mqtt from "mqtt";
 import { WebSocket, WebSocketServer } from "ws";
-import { formatCommand, parseEncoder } from "./protocol.js";
+import { formatCommand, motorList, parseEncoder } from "./protocol.js";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "../public");
 const MIME = {
@@ -23,12 +23,14 @@ function envPort(name, fallback) {
   return port;
 }
 
-function envTopic(name, fallback) {
-  const topic = (process.env[name] ?? fallback).trim();
-  if (!topic || topic.includes("#") || topic.includes("+") || topic.includes("\0")) {
-    throw new Error(`${name} must be one MQTT topic, without wildcards`);
+function envCount(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const count = Number(raw);
+  if (!Number.isInteger(count) || count < 1 || count > 8) {
+    throw new Error(`${name} must be a whole number from 1 to 8`);
   }
-  return topic;
+  return count;
 }
 
 function publicFile(urlPath) {
@@ -46,11 +48,13 @@ export async function startServer(options = {}) {
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? 3000;
   const mqttUrl = options.mqttUrl ?? "mqtt://209.133.208.58:1883";
-  const commandTopic = options.commandTopic ?? "/ROBOT/S/1";
-  const feedbackTopic = options.feedbackTopic ?? "/ROBOT/MS/1";
+  const motors = options.motors ?? motorList(3);
+  if (!motors) throw new Error("Motor count must be a whole number from 1 to 8");
+  const byId = new Map(motors.map((motor) => [motor.id, motor]));
+  const byFeedback = new Map(motors.map((motor) => [motor.feedbackTopic, motor]));
 
   let mqttOpen = false;
-  let lastEncoder = null;
+  const lastEncoders = new Map();
   const httpServer = createServer(async (request, response) => {
     const pathname = (request.url ?? "/").split("?")[0];
     if (pathname === "/favicon.ico") {
@@ -84,6 +88,17 @@ export async function startServer(options = {}) {
 
   const sockets = new WebSocketServer({ server: httpServer, path: "/ws", maxPayload: 1024 });
 
+  function statusMessage() {
+    return {
+      type: "status",
+      mqtt: mqttOpen,
+      motors: motors.map((motor) => ({
+        ...motor,
+        encoder: lastEncoders.get(motor.id) ?? null,
+      })),
+    };
+  }
+
   function send(socket, message) {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
   }
@@ -104,19 +119,20 @@ export async function startServer(options = {}) {
   });
 
   mqttClient.on("connect", () => {
-    mqttClient.subscribe(feedbackTopic, { qos: 0 }, (error) => {
+    const topics = motors.map((motor) => motor.feedbackTopic);
+    mqttClient.subscribe(topics, { qos: 0 }, (error) => {
       if (error) {
-        console.error(`Could not subscribe to ${feedbackTopic}`);
+        console.error("Could not subscribe to the encoder topics");
         return;
       }
       mqttOpen = true;
-      broadcast({ type: "status", mqtt: true, commandTopic, feedbackTopic, encoder: lastEncoder });
+      broadcast(statusMessage());
     });
   });
 
   mqttClient.on("offline", () => {
     mqttOpen = false;
-    broadcast({ type: "status", mqtt: false, commandTopic, feedbackTopic, encoder: lastEncoder });
+    broadcast(statusMessage());
   });
 
   mqttClient.on("error", (error) => {
@@ -124,23 +140,18 @@ export async function startServer(options = {}) {
   });
 
   mqttClient.on("message", (topic, payload) => {
-    if (topic !== feedbackTopic) return;
+    const motor = byFeedback.get(topic);
+    if (!motor) return;
     const encoder = parseEncoder(payload);
     if (!encoder) return;
-    lastEncoder = encoder;
-    broadcast({ type: "encoder", raw: encoder.raw, position: encoder.position });
+    lastEncoders.set(motor.id, encoder);
+    broadcast({ type: "encoder", motor: motor.id, raw: encoder.raw, position: encoder.position });
   });
 
   sockets.on("connection", (socket) => {
-    send(socket, {
-      type: "status",
-      mqtt: mqttOpen,
-      commandTopic,
-      feedbackTopic,
-      encoder: lastEncoder,
-    });
+    send(socket, statusMessage());
 
-    const recent = [];
+    const recent = new Map();
     socket.on("message", (data) => {
       let message;
       try {
@@ -150,30 +161,42 @@ export async function startServer(options = {}) {
       }
       if (!message || message.type !== "set") return;
 
-      const now = Date.now();
-      while (recent.length > 0 && now - recent[0] > 1000) recent.shift();
-      if (recent.length >= 8) {
-        send(socket, { type: "rejected", error: "Wait a moment before sending another position." });
+      const motor = byId.get(message.motor);
+      if (!motor) {
+        send(socket, { type: "rejected", error: "Unknown motor." });
         return;
       }
-      recent.push(now);
+
+      const now = Date.now();
+      const stamps = (recent.get(motor.id) ?? []).filter((stamp) => now - stamp <= 1000);
+      if (stamps.length >= 8) {
+        send(socket, { type: "rejected", motor: motor.id, error: "Wait a moment before sending another position." });
+        return;
+      }
+      stamps.push(now);
+      recent.set(motor.id, stamps);
 
       const command = formatCommand(message.position);
       if (!command) {
-        send(socket, { type: "rejected", error: "Position must be a number from -180 to 180." });
+        send(socket, { type: "rejected", motor: motor.id, error: "Position must be a number from -180 to 180." });
         return;
       }
       if (!mqttOpen) {
-        send(socket, { type: "rejected", error: "The motor broker is not connected." });
+        send(socket, { type: "rejected", motor: motor.id, error: "The motor broker is not connected." });
         return;
       }
 
-      mqttClient.publish(commandTopic, command.payload, { qos: 0 }, (error) => {
+      mqttClient.publish(motor.commandTopic, command.payload, { qos: 0 }, (error) => {
         if (error) {
-          send(socket, { type: "rejected", error: "The position could not be sent." });
+          send(socket, { type: "rejected", motor: motor.id, error: "The position could not be sent." });
           return;
         }
-        send(socket, { type: "accepted", position: command.position, payload: command.payload });
+        send(socket, {
+          type: "accepted",
+          motor: motor.id,
+          position: command.position,
+          payload: command.payload,
+        });
       });
     });
   });
@@ -197,17 +220,17 @@ export async function startServer(options = {}) {
 function main() {
   const mqttHost = process.env.MQTT_HOST?.trim() || "209.133.208.58";
   const mqttPort = envPort("MQTT_PORT", 1883);
+  const motors = motorList(envCount("MOTOR_COUNT", 3));
   startServer({
     host: process.env.HOST?.trim() || "127.0.0.1",
     port: envPort("PORT", 3000),
     mqttUrl: `mqtt://${mqttHost}:${mqttPort}`,
-    commandTopic: envTopic("MQTT_COMMAND_TOPIC", "/ROBOT/S/1"),
-    feedbackTopic: envTopic("MQTT_FEEDBACK_TOPIC", "/ROBOT/MS/1"),
+    motors,
     username: process.env.MQTT_USERNAME?.trim() || "",
     password: process.env.MQTT_PASSWORD ?? "",
   })
     .then((server) => {
-      console.log(`Motor slider at http://${process.env.HOST?.trim() || "127.0.0.1"}:${server.port}`);
+      console.log(`Motor sliders at http://${process.env.HOST?.trim() || "127.0.0.1"}:${server.port}`);
     })
     .catch((error) => {
       console.error(error.message);
