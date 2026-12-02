@@ -57,6 +57,17 @@ The board has a Motors frame across the top of the log. Three sliders move motor
 
 `MQTT_HOST` defaults to `209.133.208.58` and `MQTT_PORT` to `1883`. `MOTOR_COUNT` adds the same pair of topics for another motor. The same page is at `/motors`.
 
+## Euler
+
+The log column has an Euler page. A small craft turns with roll, pitch, and yaw. Positive roll lowers the right side, positive pitch raises the nose, and positive yaw turns the nose to the right. The same page is at `/euler`.
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"euler","title":"Attitude","payload":{"roll":12.5,"pitch":-4,"yaw":40}}'
+```
+
 ## Live views
 
 The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.

@@ -40,7 +40,7 @@ test("health and the first board are sample readings for the known bots", async 
   assert.equal(snapshot.mode, "sample");
   assert.equal(snapshot.ingestEnabled, true);
   const names = snapshot.sources.map((source) => source.name).sort();
-  assert.deepEqual(names, ["Alexa", "BMP280", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
+  assert.deepEqual(names, ["Alexa", "BMP280", "Euler", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "visionbot" && signal.sample), true);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "weather"), false);
   assert.deepEqual(snapshot.views.map((view) => view.label), ["100.109.182.59:8080", "100.109.182.59:8081"]);
@@ -71,6 +71,29 @@ test("the map uses the newest real RTK fix", () => {
   );
   assert.equal(googleMapEmbed(91, 0), null);
   assert.equal(latestRtkFix([]), null);
+});
+
+test("the Euler page turns with roll, pitch, and yaw", async () => {
+  const page = await fetch(`${base}/euler`);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /euler-craft/);
+  assert.match(html, /Roll/);
+  const { latestEuler } = await import("../public/euler.js");
+  const reading = latestEuler([
+    { sample: true, sourceId: "euler", payload: { roll: 1, pitch: 2, yaw: 3 } },
+    { sample: false, sourceId: "bmp280", payload: { roll: 9, pitch: 9, yaw: 9 } },
+    {
+      sample: false,
+      sourceId: "euler",
+      payload: { roll: 12.5, pitch: -4, yaw: 40 },
+      updatedAt: "2026-12-02T16:00:00.000Z",
+    },
+  ]);
+  assert.equal(reading.roll, 12.5);
+  assert.equal(reading.pitch, -4);
+  assert.equal(reading.yaw, 40);
+  assert.equal(latestEuler([{ sample: false, sourceId: "euler", payload: { roll: 1, pitch: 2 } }]), null);
 });
 
 test("the BMP280 page reads temperature, pressure, and altitude", async () => {

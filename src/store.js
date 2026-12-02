@@ -50,6 +50,12 @@ export const CATALOG = [
     kind: "bot",
     summary: "Temperature, barometric pressure, and altitude from the BMP280.",
   },
+  {
+    id: "euler",
+    name: "Euler",
+    kind: "bot",
+    summary: "Roll, pitch, and yaw for the attitude object.",
+  },
 ];
 
 const CATALOG_IDS = new Set(CATALOG.map((source) => source.id));
@@ -95,6 +101,13 @@ const SAMPLES = [
     source: "bmp280",
     title: "No BMP280 reading posted",
     body: "Sample row. Temperature, pressure, and altitude show on the BMP280 page when a reading is posted.",
+    payload: { sample: true },
+  },
+  {
+    id: "sample-euler",
+    source: "euler",
+    title: "No attitude posted",
+    body: "Sample row. Roll, pitch, and yaw turn the object on the Euler page when a reading is posted.",
     payload: { sample: true },
   },
 ];
