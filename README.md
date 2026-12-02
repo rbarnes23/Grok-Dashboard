@@ -1,1 +1,146 @@
-# Grok-Dashboard
+# Signal board
+
+One place to read VisionBot, the RTK receiver, Alexa, other Grok bots, and outside signals such as weather.
+
+The page is a log. Each bot owns a source. A reading’s title is its slot: posting the same title again refreshes that row, and a new title keeps a separate row. Until something real arrives, the known bots show a sample row so the board has a shape.
+
+## Run
+
+```bash
+npm install
+INGEST_TOKEN=choose-a-long-token npm start
+```
+
+Open http://127.0.0.1:4173
+
+`PORT` changes the port. The board listens on `0.0.0.0`.
+
+## Post a reading
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "source": "rtk",
+    "title": "Fix fixed",
+    "body": "12 satellites, NTRIP streaming",
+    "level": "info",
+    "payload": { "lat": 0, "lon": 0, "satellites": 12, "quality": "fixed", "ntrip": "streaming" }
+  }'
+```
+
+`source` is an id such as `rtk`, `alexa`, `agents`, or a new one like `yard-bot`. A new id is added on its own. `level` is `info`, `warn`, or `alert`. `kind` for a new source is `camera`, `gnss`, `voice`, `agent`, `external`, `bot`, or `webhook`.
+
+Ingest stays off until `INGEST_TOKEN` is set. The token is never written into the page.
+
+## BMP280
+
+The middle of the board has a BMP280 page inside its own frame. It shows temperature, pressure, and altitude from the newest reading posted to the `bmp280` source. Sample rows are not shown.
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"bmp280","title":"Cabin air","payload":{"temperatureC":24.8,"pressureHpa":1016.4,"altitudeM":18}}'
+```
+
+`temperatureF`, `pressure` in pascals, and `altitudeFt` are accepted too. The same page is at `/bmp280`.
+
+## Motors
+
+The board has a Motors frame across the top of the log. Three sliders move motors 1, 2, and 3 from -180° to 180°, centered at 0°. Each name sits to the right of its slider. Releasing a slider publishes that angle. The magnetic encoder reading is shifted by 180° and folded onto -180° to 180°, and only that slider moves to the result.
+
+- Motor 1 sends `/ROBOT/S/1` and reads `/ROBOT/MS/1`
+- Motor 2 sends `/ROBOT/S/2` and reads `/ROBOT/MS/2`
+- Motor 3 sends `/ROBOT/S/3` and reads `/ROBOT/MS/3`
+
+`MQTT_HOST` defaults to `209.133.208.58` and `MQTT_PORT` to `1883`. `MOTOR_COUNT` adds the same pair of topics for another motor. The same page is at `/motors`.
+
+## Euler
+
+The log column has an Euler page. A small craft turns with roll, pitch, and yaw. Positive roll lowers the right side, positive pitch raises the nose, and positive yaw turns the nose to the right. The same page is at `/euler`.
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"euler","title":"Attitude","payload":{"roll":12.5,"pitch":-4,"yaw":40}}'
+```
+
+## Live views
+
+The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.
+
+## VisionBot cameras
+
+On a machine that can reach the Pi (the same tailnet as pi-cameras):
+
+```bash
+PI_CAMERAS_BASE_URL=http://100.x.x.x:8765 \
+PI_CAMERAS_TOKEN=the-token-from-the-pi \
+INGEST_TOKEN=choose-a-long-token \
+npm start
+```
+
+The board polls `GET /api/cameras` every 15 seconds and files one row per camera: preset, size, frame rate, and frame age. It does not pull JPEGs. Set `POLL_MS` to change the interval. A redirect from the camera host is refused.
+
+## RTK map
+
+The left side is a Google Map of the latest RTK fix. That does not need its own MCP server. The RTK bot already exposes the position, and the board draws whatever fix it has received.
+
+Post the fix the RTK bot reports:
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"rtk","title":"Fix fixed","payload":{"lat":0,"lon":0,"quality":"fixed","satellites":12,"ntrip":"streaming"}}'
+```
+
+`publish_signal` with `source` set to `rtk` does the same thing. A `lat` and `lon` on `RTK_STATUS_URL` does too. Until one of those arrives, the map says it is waiting. Sample rows are not plotted.
+
+## RTK
+
+Post fixes to `/api/ingest` with `source` set to `rtk`. Latitude, longitude, quality, satellites, and NTRIP status render in the reading pane and on the map.
+
+If the receiver already has an HTTP status URL, set `RTK_STATUS_URL`. `RTK_STATUS_TOKEN` is sent as a bearer token when it is set. The poller reads `lat` / `latitude`, `lon` / `longitude`, `satellites`, `quality` / `fix`, and `ntrip`.
+
+## Weather
+
+```bash
+WEATHER_LAT=28.2 WEATHER_LON=-82.4 npm start
+```
+
+Conditions come from Open-Meteo. No key. Leave the variables unset and this source stays quiet.
+
+## MCP
+
+Cursor can read the board and publish to it:
+
+```json
+{
+  "mcpServers": {
+    "signal-board": {
+      "command": "node",
+      "args": ["/absolute/path/to/Grok-Dashboard/src/mcp.js"],
+      "env": {
+        "INGEST_TOKEN": "choose-a-long-token",
+        "PORT": "4173"
+      }
+    }
+  }
+}
+```
+
+If the board is already running, the MCP process attaches to it. Otherwise it starts the board and keeps stdio for the tools.
+
+Tools:
+
+- `list_sources` — each bot and whether it is live, stale, down, or still a sample
+- `recent_signals` — live readings, optionally one source
+- `publish_signal` — file a reading
+
+## What is stored
+
+Readings live in Postgres when `DATABASE_URL` is set, and in a local PGlite database under `data/` otherwise. Sample rows are replaced per source as soon as that source sends something real. Each source keeps its newest 100 live rows.
