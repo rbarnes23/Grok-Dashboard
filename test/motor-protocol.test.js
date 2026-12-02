@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatCommand, motorList, parseEncoder, wrap180 } from "../server/protocol.js";
+import { formatCommand, motorList, parseEncoder, wrap180 } from "../src/motor-protocol.js";
 
 test("formats whole-degree commands as plain integers", () => {
   assert.deepEqual(formatCommand(180), { position: 180, payload: "180" });

@@ -111,6 +111,14 @@ test("the page is the signal board", async () => {
   const html = await response.text();
   assert.match(html, /Signal board/);
   assert.match(html, /\/app\.js/);
+  assert.match(html, /src="\/motors"/);
+  assert.match(html, />Motors</);
+  const motors = await fetch(`${base}/motors`);
+  assert.equal(motors.status, 200);
+  const motorsHtml = await motors.text();
+  assert.match(motorsHtml, /class="position"/);
+  assert.match(motorsHtml, /min="-180"/);
+  assert.match(motorsHtml, /max="180"/);
   const css = await fetch(`${base}/styles.css`);
   const js = await fetch(`${base}/app.js`);
   assert.equal(css.status, 200);

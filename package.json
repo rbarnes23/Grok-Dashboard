@@ -16,7 +16,12 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
     "@modelcontextprotocol/sdk": "^1.24.3",
+    "mqtt": "^5.14.1",
     "pg": "^8.16.3",
+    "ws": "^8.18.3",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3"
   }
 }

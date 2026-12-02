@@ -47,6 +47,16 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 `temperatureF`, `pressure` in pascals, and `altitudeFt` are accepted too. The same page is at `/bmp280`.
 
+## Motors
+
+The board has a Motors frame across the top of the log. Three sliders move motors 1, 2, and 3 from -180° to 180°, centered at 0°. Each name sits to the right of its slider. Releasing a slider publishes that angle, and the magnetic encoder reading moves only that slider.
+
+- Motor 1 sends `/ROBOT/S/1` and reads `/ROBOT/MS/1`
+- Motor 2 sends `/ROBOT/S/2` and reads `/ROBOT/MS/2`
+- Motor 3 sends `/ROBOT/S/3` and reads `/ROBOT/MS/3`
+
+`MQTT_HOST` defaults to `209.133.208.58` and `MQTT_PORT` to `1883`. `MOTOR_COUNT` adds the same pair of topics for another motor. The same page is at `/motors`.
+
 ## Live views
 
 The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.

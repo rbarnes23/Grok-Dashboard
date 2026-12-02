@@ -189,6 +189,16 @@ h2 {
   background: #0c0e0b;
 }
 
+.motors-board { margin-top: 22px; }
+
+.motors-frame {
+  display: block;
+  width: 100%;
+  height: 1280px;
+  border: 0;
+  background: #0c0e0b;
+}
+
 body.sensor-page {
   max-width: none;
   min-height: 100%;
@@ -453,6 +463,7 @@ footer code {
 }
 
 @media (max-width: 720px) {
+  .motors-frame { height: 1680px; }
   body { padding: 18px 14px 36px; }
   h1 { font-size: 34px; }
   .mast { flex-direction: column; align-items: flex-start; }

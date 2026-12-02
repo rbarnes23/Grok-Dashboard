@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import aedes from "aedes";
 import mqtt from "mqtt";
 import { WebSocket } from "ws";
-import { startServer } from "../server/index.js";
+
+const dir = await mkdtemp(path.join(tmpdir(), "signal-motors-"));
+process.env.BOARD_DATA_DIR = dir;
+process.env.INGEST_TOKEN = "test-token-value";
+process.env.POLL = "0";
+process.env.DATABASE_URL = "";
+
+const { startServer } = await import("../src/server.js");
 
 async function listen(server) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -53,7 +63,7 @@ test("slider commands are published and the encoder moves the reported position"
     status.motors.map((motor) => motor.commandTopic),
     ["/ROBOT/S/1", "/ROBOT/S/2", "/ROBOT/S/3"],
   );
-  const page = await fetch(`http://127.0.0.1:${app.port}/`);
+  const page = await fetch(`http://127.0.0.1:${app.port}/motors`);
   const html = await page.text();
   assert.match(html, /class="position"/);
   assert.match(html, /min="-180"/);
@@ -98,7 +108,8 @@ test("slider commands are published and the encoder moves the reported position"
 
   socket.close();
   watcher.end(true);
-  await app.close();
+  await app.stop();
   await new Promise((resolve) => tcp.close(resolve));
   broker.close();
+  await rm(dir, { recursive: true, force: true });
 });

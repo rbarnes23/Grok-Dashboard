@@ -5,6 +5,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeDb } from "./db.js";
+import { attachMotors } from "./motor-bridge.js";
+import { motorList } from "./motor-protocol.js";
 import { startPollers } from "./pollers.js";
 import { board, ensureCatalog, publishSignal } from "./store.js";
 
@@ -153,11 +155,28 @@ export async function handleRequest(req, res) {
   }
 }
 
-export async function startServer({ port, host } = {}) {
+function motorCount() {
+  const raw = process.env.MOTOR_COUNT;
+  if (raw === undefined || raw === "") return 3;
+  const count = Number(raw);
+  if (!Number.isInteger(count) || count < 1 || count > 8) {
+    throw new Error("MOTOR_COUNT must be a whole number from 1 to 8");
+  }
+  return count;
+}
+
+export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod } = {}) {
   await ensureCatalog();
   const pollers = startPollers();
   const server = http.createServer((req, res) => {
     handleRequest(req, res);
+  });
+  const bridge = attachMotors(server, {
+    mqttUrl: mqttUrl || "",
+    motors: motors ?? motorList(motorCount()),
+    username: process.env.MQTT_USERNAME?.trim() || "",
+    password: process.env.MQTT_PASSWORD ?? "",
+    reconnectPeriod,
   });
   const chosenPort = Number(port ?? process.env.PORT ?? 4173);
   const chosenHost = host || process.env.HOST || "0.0.0.0";
@@ -172,6 +191,7 @@ export async function startServer({ port, host } = {}) {
     host: chosenHost,
     stop: async () => {
       pollers.stop();
+      await bridge.close();
       await new Promise((resolve) => server.close(resolve));
       await closeDb();
     },
@@ -180,7 +200,13 @@ export async function startServer({ port, host } = {}) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  startServer()
+  const mqttHost = process.env.MQTT_HOST?.trim() || "209.133.208.58";
+  const mqttPort = Number(process.env.MQTT_PORT?.trim() || "1883");
+  if (!Number.isInteger(mqttPort) || mqttPort < 1 || mqttPort > 65535) {
+    console.error("MQTT_PORT must be a TCP port");
+    process.exit(1);
+  }
+  startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}` })
     .then(({ port, host }) => {
       console.error(`signal board listening on http://${host}:${port}`);
     })
