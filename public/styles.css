@@ -89,6 +89,11 @@ h2 {
 
 .mast-meta p + p { margin-top: 6px; }
 
+.mast-links a {
+  color: var(--live);
+  text-decoration: none;
+}
+
 .banner {
   margin: 16px 0 0;
   padding: 10px 12px;
@@ -190,6 +195,7 @@ h2 {
 }
 
 .euler-frame { height: 500px; }
+.cog-frame { height: 720px; }
 
 .motors-board { margin-top: 22px; }
 
@@ -370,6 +376,124 @@ body.sensor-page {
 }
 
 .euler-page .sensor-wait { margin-top: 10px; }
+
+html:has(body.cog-page) { height: 100%; }
+
+body.cog-page {
+  height: 100%;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 14px;
+  overflow: auto;
+}
+
+.cog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.cog-head a {
+  color: var(--live);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.cog-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 12px;
+}
+
+.cog-map {
+  position: relative;
+  min-height: 220px;
+  height: 100%;
+  border: 1px solid var(--line);
+  background: #1a1e18;
+  overflow: hidden;
+}
+
+.cog-map.leaflet-container {
+  background: #1a1e18;
+  font-family: var(--font);
+}
+
+.cog-map-empty {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
+
+.cog-marker { background: none; border: 0; }
+
+.cog-arrow, .cog-dot {
+  width: 48px;
+  height: 48px;
+}
+
+.cog-arrow {
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
+}
+
+.cog-side {
+  min-width: 0;
+  overflow: auto;
+}
+
+.cog-readout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.cog-readout dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.cog-readout dd {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.cog-note {
+  min-height: 2.6em;
+  margin: 10px 0 0;
+  color: var(--warn);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.cog-page .sensor-wait { margin: 0 0 8px; }
+.cog-page .sensor-when { margin-top: 8px; }
+
+@media (max-width: 720px) {
+  .cog-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(220px, 1fr) auto;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cog-arrow { transition: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .euler-craft { transition: none; }

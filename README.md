@@ -100,6 +100,78 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 `publish_signal` with `source` set to `rtk` does the same thing. A `lat` and `lon` on `RTK_STATUS_URL` does too. Until one of those arrives, the map says it is waiting. Sample rows are not plotted.
 
+## Course over ground
+
+`/cog` is a map of the latest RTK fix with an arrow aimed along true course over ground. The same page is linked from the board. It reuses the `rtk` source, so the existing RTK map keeps plotting the same latitude and longitude.
+
+The Pi at `100.109.182.59` sends binary UDP datagrams to this machine’s Tailscale address `100.99.241.64`, port `8085`. Each datagram is one little-endian record, the same layout as `struct "<4sBBBBHHddddddddd"` (84 bytes):
+
+| Offset | Field | Type |
+| --- | --- | --- |
+| 0 | magic | 4 bytes, `GNSS` |
+| 4 | ver | u8 |
+| 5 | quality | u8, NMEA fix (`5` is RTK float, `4` is RTK fixed) |
+| 6 | num_sv | u8 |
+| 7 | flags | u8 |
+| 8 | station | u16 |
+| 10 | reserved | u16 |
+| 12 | lat, lon, alt, sep, hdop, diff_age, utc_sod, cogt, sog_kmh | nine float64 values |
+
+`cogt` is true course over ground in degrees and may be NaN when the receiver is still. The board keeps the last real heading, says so in the readout, and leaves the arrow where it was. With no earlier heading, the marker is a dot. The UDP source address, such as `100.109.182.59:8085`, is stored with the fix. A short datagram or a wrong magic is logged and ignored. Bytes after the first 84 are ignored. The page shows lat, lon, alt, sep, fix quality, satellites, HDOP, diff age, COG, speed, UTC time of day, ver, flags, station, and reserved.
+
+Only one program can bind UDP 8085. Stop the Python test receiver before starting the board with `COG_UDP_PORT`, or leave `COG_UDP_PORT` unset while that receiver is running. The second bind fails.
+
+`COG_UDP_HOST` defaults to `0.0.0.0`, which receives the Pi’s packets on every interface, including the Tailscale address:
+
+```bash
+COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token npm start
+```
+
+To listen only on the Tailscale address:
+
+```bash
+COG_UDP_HOST=100.99.241.64 COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token npm start
+```
+
+Startup fails if that address is not assigned to the machine. The page is http://127.0.0.1:4173/cog
+
+The course map uses OpenStreetMap tiles. The layer control can switch to Esri satellite imagery. Google Maps loads only when `GOOGLE_MAPS_API_KEY` is set and `COG_MAP_PROVIDER=google`. A key on its own leaves the page on OpenStreetMap.
+
+```bash
+GOOGLE_MAPS_API_KEY=your-browser-key COG_MAP_PROVIDER=google COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token npm start
+```
+
+Send three sample binary datagrams (a real heading, a NaN `cogt`, then another heading):
+
+```bash
+node scripts/send-gnss-sample.mjs 127.0.0.1:8085
+```
+
+`GNSS_SAMPLE_INTERVAL_MS` is the pause between those datagrams. It defaults to 1600.
+
+Text lines are a secondary input. A Python receiver prints them like this, and the board accepts the same text on `POST /api/ingest` with `Content-Type: text/plain`, or as a UDP datagram that is not a `GNSS` packet:
+
+```text
+100.109.182.59:8085 lat=28.25951433 lon=-82.28451367 alt=36.800 q=5 sv=12 hdop=0.59 cogt=nan sog_kmh=0.03
+```
+
+```bash
+curl -s -X POST http://127.0.0.1:4173/api/ingest \
+  -H "Authorization: Bearer $INGEST_TOKEN" \
+  -H "Content-Type: text/plain" \
+  --data-binary '100.109.182.59:8085 lat=28.25951433 lon=-82.28451367 alt=36.800 q=5 sv=12 hdop=0.59 cogt=nan sog_kmh=0.03'
+```
+
+An optional bridge forwards stdin, a TCP text stream, or binary UDP when the board should not bind the port itself. Do not run it on 8085 while the board or the Python receiver is listening.
+
+```bash
+INGEST_TOKEN=choose-a-long-token node scripts/gnss-bridge.mjs --udp 0.0.0.0:8085
+INGEST_TOKEN=choose-a-long-token node scripts/gnss-bridge.mjs --stdin
+INGEST_TOKEN=choose-a-long-token node scripts/gnss-bridge.mjs --tcp 100.109.182.59:8085
+```
+
+`INGEST_URL` defaults to `http://127.0.0.1:4173/api/ingest`. `GNSS_UDP`, `GNSS_TCP`, and `GNSS_STDIN=1` select the same modes without flags. `GNSS_TCP_REQUEST` is written once after a TCP connect. The UDP bridge posts each datagram as `application/octet-stream` and sends the source address in `x-gnss-from`.
+
 ## RTK
 
 Post fixes to `/api/ingest` with `source` set to `rtk`. Latitude, longitude, quality, satellites, and NTRIP status render in the reading pane and on the map.
