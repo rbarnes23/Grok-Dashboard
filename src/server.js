@@ -5,6 +5,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeDb } from "./db.js";
+import { ingestGnssText, parseGnssPacket, publishGnssReading } from "./gnss.js";
+import { gnssUdpSettings, startGnssUdp } from "./gnss-udp.js";
 import { attachMotors } from "./motor-bridge.js";
 import { motorList } from "./motor-protocol.js";
 import { startPollers } from "./pollers.js";
@@ -43,7 +45,7 @@ function readBody(req, limit = 32_768) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
@@ -51,6 +53,10 @@ function readBody(req, limit = 32_768) {
 function bearer(req) {
   const header = String(req.headers.authorization || "");
   return header.slice(0, 7).toLowerCase() === "bearer " ? header.slice(7).trim() : "";
+}
+
+function mediaType(req) {
+  return String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
 }
 
 function authorized(req) {
@@ -107,6 +113,10 @@ export async function handleRequest(req, res) {
       send(res, 200, { ok: true });
       return;
     }
+    if (req.method === "GET" && url.pathname === "/api/config") {
+      send(res, 200, { googleMapsKey: String(process.env.GOOGLE_MAPS_API_KEY || "") });
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/api/board") {
       send(res, 200, await board());
       return;
@@ -121,9 +131,33 @@ export async function handleRequest(req, res) {
         return;
       }
       const raw = await readBody(req);
+      if (mediaType(req) === "application/octet-stream") {
+        const from = String(req.headers["x-gnss-from"] || "").slice(0, 80);
+        const reading = parseGnssPacket(raw, from);
+        if (!reading) {
+          send(res, 400, { error: "Expected an 84-byte GNSS packet." });
+          return;
+        }
+        const result = await publishGnssReading(reading);
+        send(res, result.created ? 201 : 200, { ok: true, count: 1, signal: result.signal });
+        return;
+      }
+      if (mediaType(req) === "text/plain") {
+        const results = await ingestGnssText(raw.toString("utf8"));
+        if (results.length === 0) {
+          send(res, 400, { error: "No GNSS lines." });
+          return;
+        }
+        send(res, results.some((result) => result.created) ? 201 : 200, {
+          ok: true,
+          count: results.length,
+          signals: results.map((result) => result.signal),
+        });
+        return;
+      }
       let body;
       try {
-        body = JSON.parse(raw || "");
+        body = JSON.parse(raw.toString("utf8") || "");
       } catch {
         send(res, 400, { error: "Expected JSON." });
         return;
@@ -165,7 +199,7 @@ function motorCount() {
   return count;
 }
 
-export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod } = {}) {
+export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod, gnssUdp } = {}) {
   await ensureCatalog();
   const pollers = startPollers();
   const server = http.createServer((req, res) => {
@@ -178,19 +212,44 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     password: process.env.MQTT_PASSWORD ?? "",
     reconnectPeriod,
   });
+  const udpSettings = gnssUdpSettings({ gnssUdp });
+  let udp = null;
+  if (udpSettings) {
+    udp = startGnssUdp(udpSettings);
+    try {
+      udp.bound = await udp.ready;
+    } catch (error) {
+      pollers.stop();
+      await bridge.close();
+      await udp.stop();
+      await new Promise((resolve) => server.close(resolve));
+      await closeDb();
+      throw error;
+    }
+  }
   const chosenPort = Number(port ?? process.env.PORT ?? 4173);
   const chosenHost = host || process.env.HOST || "0.0.0.0";
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(chosenPort, chosenHost, resolve);
-  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(chosenPort, chosenHost, resolve);
+    });
+  } catch (error) {
+    pollers.stop();
+    if (udp) await udp.stop();
+    await bridge.close();
+    await closeDb();
+    throw error;
+  }
   const address = server.address();
   return {
     server,
     port: typeof address === "object" && address ? address.port : chosenPort,
     host: chosenHost,
+    gnssUdp: udp ? { host: udp.bound.address, port: udp.bound.port } : null,
     stop: async () => {
       pollers.stop();
+      if (udp) await udp.stop();
       await bridge.close();
       await new Promise((resolve) => server.close(resolve));
       await closeDb();
@@ -207,8 +266,9 @@ if (isMain) {
     process.exit(1);
   }
   startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}` })
-    .then(({ port, host }) => {
+    .then(({ port, host, gnssUdp }) => {
       console.error(`signal board listening on http://${host}:${port}`);
+      if (gnssUdp) console.error(`gnss udp listening on ${gnssUdp.host}:${gnssUdp.port}`);
     })
     .catch((error) => {
       console.error(error);

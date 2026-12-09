@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Course over ground</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="sensor-page cog-page">
+    <header class="cog-head">
+      <p class="sensor-kicker">Course over ground</p>
+      <a href="/">Board</a>
+    </header>
+    <div class="cog-layout">
+      <div id="cog-map" class="cog-map" role="img" aria-label="GNSS position">
+        <p class="cog-map-empty">Waiting for a latitude and longitude.</p>
+      </div>
+      <div class="cog-side" aria-live="polite">
+        <p id="cog-wait" class="sensor-wait">Waiting for a GNSS fix.</p>
+        <dl class="cog-readout">
+          <div><dt>Lat</dt><dd id="cog-lat">—</dd></div>
+          <div><dt>Lon</dt><dd id="cog-lon">—</dd></div>
+          <div><dt>Alt</dt><dd id="cog-alt">—</dd></div>
+          <div><dt>Sep</dt><dd id="cog-sep">—</dd></div>
+          <div><dt>Fix quality</dt><dd id="cog-fix">—</dd></div>
+          <div><dt>Satellites</dt><dd id="cog-sv">—</dd></div>
+          <div><dt>HDOP</dt><dd id="cog-hdop">—</dd></div>
+          <div><dt>Diff age</dt><dd id="cog-diff">—</dd></div>
+          <div><dt>COG</dt><dd id="cog-cog">—</dd></div>
+          <div><dt>Speed</dt><dd id="cog-speed">—</dd></div>
+          <div><dt>UTC</dt><dd id="cog-utc">—</dd></div>
+          <div><dt>Ver</dt><dd id="cog-ver">—</dd></div>
+          <div><dt>Flags</dt><dd id="cog-flags">—</dd></div>
+          <div><dt>Station</dt><dd id="cog-station">—</dd></div>
+          <div><dt>Reserved</dt><dd id="cog-reserved">—</dd></div>
+        </dl>
+        <p id="cog-note" class="cog-note"></p>
+        <p id="cog-when" class="sensor-when"></p>
+      </div>
+    </div>
+    <script src="/cog-page.js" type="module"></script>
+  </body>
+</html>
