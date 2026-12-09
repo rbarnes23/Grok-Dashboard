@@ -26,6 +26,7 @@ const ARROW_SVG = `<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="
 const DOT_SVG = `<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><circle cx="24" cy="24" r="8" fill="#e4b15a" stroke="#1a1408" stroke-width="2"/></svg>`;
 
 let mapsKey = "";
+let mapProvider = "osm";
 let engine = null;
 let booting = null;
 let shown = null;
@@ -202,8 +203,8 @@ function bootLeaflet(L, presentation) {
     attribution: "&copy; OpenStreetMap",
     maxZoom: 19,
   });
-  satellite.addTo(map);
-  L.control.layers({ Satellite: satellite, Map: osm }, null, { collapsed: true }).addTo(map);
+  osm.addTo(map);
+  L.control.layers({ Map: osm, Satellite: satellite }, null, { collapsed: true }).addTo(map);
   const marker = L.marker(latlng, {
     icon: leafletIcon(L, presentation),
     keyboard: false,
@@ -213,6 +214,7 @@ function bootLeaflet(L, presentation) {
   requestAnimationFrame(settle);
   setTimeout(settle, 250);
   mapEl.dataset.engine = "leaflet";
+  mapEl.dataset.base = "osm";
   return {
     update(next) {
       const nextLatLng = [next.lat, next.lon];
@@ -225,7 +227,7 @@ function bootLeaflet(L, presentation) {
 }
 
 async function boot(presentation) {
-  if (mapsKey) {
+  if (mapProvider === "google" && mapsKey) {
     try {
       await loadGoogle(mapsKey);
       return bootGoogle(presentation);
@@ -282,8 +284,10 @@ async function loadConfig() {
     const response = await fetch("/api/config", { cache: "no-store" });
     if (!response.ok) return;
     const body = await response.json();
-    mapsKey = String(body.googleMapsKey || "");
+    mapProvider = body.mapProvider === "google" ? "google" : "osm";
+    mapsKey = mapProvider === "google" ? String(body.googleMapsKey || "") : "";
   } catch {
+    mapProvider = "osm";
     mapsKey = "";
   }
 }

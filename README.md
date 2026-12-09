@@ -135,10 +135,10 @@ COG_UDP_HOST=100.99.241.64 COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token np
 
 Startup fails if that address is not assigned to the machine. The page is http://127.0.0.1:4173/cog
 
-`GOOGLE_MAPS_API_KEY` is a browser key for the Maps JavaScript API. The page asks `/api/config` for it. Leave it unset and the page draws the same fix with Leaflet, Esri satellite imagery, and an OpenStreetMap layer.
+The course map uses OpenStreetMap tiles. The layer control can switch to Esri satellite imagery. Google Maps loads only when `GOOGLE_MAPS_API_KEY` is set and `COG_MAP_PROVIDER=google`. A key on its own leaves the page on OpenStreetMap.
 
 ```bash
-GOOGLE_MAPS_API_KEY=your-browser-key COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token npm start
+GOOGLE_MAPS_API_KEY=your-browser-key COG_MAP_PROVIDER=google COG_UDP_PORT=8085 INGEST_TOKEN=choose-a-long-token npm start
 ```
 
 Send three sample binary datagrams (a real heading, a NaN `cogt`, then another heading):

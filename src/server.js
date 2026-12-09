@@ -114,7 +114,13 @@ export async function handleRequest(req, res) {
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/config") {
-      send(res, 200, { googleMapsKey: String(process.env.GOOGLE_MAPS_API_KEY || "") });
+      const googleMapsKey = String(process.env.GOOGLE_MAPS_API_KEY || "");
+      const provider = String(process.env.COG_MAP_PROVIDER || "").trim().toLowerCase();
+      const useGoogle = provider === "google" && googleMapsKey !== "";
+      send(res, 200, {
+        mapProvider: useGoogle ? "google" : "osm",
+        googleMapsKey: useGoogle ? googleMapsKey : "",
+      });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/board") {

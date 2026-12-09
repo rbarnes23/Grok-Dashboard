@@ -21,6 +21,7 @@ process.env.DATABASE_URL = "";
 delete process.env.COG_UDP_PORT;
 delete process.env.COG_UDP_HOST;
 delete process.env.GOOGLE_MAPS_API_KEY;
+delete process.env.COG_MAP_PROVIDER;
 
 const { startServer } = await import("../src/server.js");
 const running = await startServer({
@@ -218,10 +219,17 @@ test("gnss lines move and rotate the course marker, including a nan heading", as
   assert.match(await home.text(), /href="\/cog"/);
 
   process.env.GOOGLE_MAPS_API_KEY = "browser-key";
+  delete process.env.COG_MAP_PROVIDER;
   const config = await fetch(`${base}/api/config`);
-  assert.deepEqual(await config.json(), { googleMapsKey: "browser-key" });
+  assert.deepEqual(await config.json(), { mapProvider: "osm", googleMapsKey: "" });
+  process.env.COG_MAP_PROVIDER = "google";
+  assert.deepEqual(await (await fetch(`${base}/api/config`)).json(), {
+    mapProvider: "google",
+    googleMapsKey: "browser-key",
+  });
   delete process.env.GOOGLE_MAPS_API_KEY;
-  assert.deepEqual(await (await fetch(`${base}/api/config`)).json(), { googleMapsKey: "" });
+  delete process.env.COG_MAP_PROVIDER;
+  assert.deepEqual(await (await fetch(`${base}/api/config`)).json(), { mapProvider: "osm", googleMapsKey: "" });
   assert.equal((await (await fetch(`${base}/cog`)).text()).includes("browser-key"), false);
 
   const denied = await postText(userLine, { token: "" });
