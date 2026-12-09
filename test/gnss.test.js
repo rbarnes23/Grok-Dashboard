@@ -98,6 +98,20 @@ test("the line parser reads a fix and treats cogt nan as no heading", () => {
   near(decoded.diffAge, 1.25);
   near(decoded.utcSod, 54321.5);
   assert.equal(utcText(decoded.utcSod), "15:05:21.5 UTC");
+  assert.equal(utcText(59.96), "00:01:00 UTC");
+  assert.equal(utcText(86399.96), "00:00:00 UTC");
+  assert.equal(utcText(54326), "15:05:26 UTC");
+  const borrowed = latestCog([
+    { sample: false, sourceId: "rtk", payload: { lat: 1, lon: 2, quality: "fixed" } },
+    { sample: false, sourceId: "rtk", payload: { lat: 3, lon: 4, cog: 45, cogHeld: false } },
+  ]);
+  assert.equal(borrowed.lat, 1);
+  assert.equal(borrowed.cog, 45);
+  assert.equal(borrowed.cogHeld, true);
+  assert.equal(borrowed.cogReported, false);
+  assert.equal(cogReadout(borrowed).cog, "45° held");
+  assert.equal(cogReadout(borrowed).note, "Last heading.");
+  assert.equal(/nan/i.test(cogReadout(borrowed).note), false);
   assert.equal(parseGnssPacket(Buffer.from("short")), null);
   const wrong = Buffer.alloc(84);
   wrong.write("XXXX");

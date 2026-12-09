@@ -37,37 +37,39 @@ function endpoint(value, fallbackHost) {
   return { host, port };
 }
 
-async function post(text) {
-  const body = String(text ?? "");
-  if (!body.trim()) return;
-  const response = await fetch(ingestUrl, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${token}`,
-      "content-type": "text/plain; charset=utf-8",
-    },
-    body,
-  });
+let postChain = Promise.resolve();
+
+function enqueue(job) {
+  const run = postChain.then(job);
+  postChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+async function sendIngest(body, headers) {
+  const response = await fetch(ingestUrl, { method: "POST", headers, body });
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(`ingest HTTP ${response.status}: ${detail.slice(0, 180)}`);
   }
 }
 
-async function postBinary(buffer, from) {
-  const response = await fetch(ingestUrl, {
-    method: "POST",
-    headers: {
+function post(text) {
+  return enqueue(async () => {
+    const body = String(text ?? "");
+    if (!body.trim()) return;
+    await sendIngest(body, {
       authorization: `Bearer ${token}`,
-      "content-type": "application/octet-stream",
-      "x-gnss-from": from,
-    },
-    body: buffer,
+      "content-type": "text/plain; charset=utf-8",
+    });
   });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`ingest HTTP ${response.status}: ${detail.slice(0, 180)}`);
-  }
+}
+
+function postBinary(buffer, from) {
+  return enqueue(() => sendIngest(buffer, {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/octet-stream",
+    "x-gnss-from": from,
+  }));
 }
 
 async function readStdin() {
@@ -85,6 +87,7 @@ function listenTcp(host, port) {
     const socket = net.connect({ host, port });
     socket.setEncoding("utf8");
     socket.on("connect", () => {
+      buffer = "";
       delayMs = 1000;
       console.error(`gnss tcp connected ${host}:${port}`);
       if (hello) socket.write(hello.endsWith("\n") ? hello : `${hello}\n`);
@@ -104,6 +107,7 @@ function listenTcp(host, port) {
       console.error(`gnss tcp ${error.message}`);
     });
     socket.on("close", () => {
+      buffer = "";
       console.error(`gnss tcp closed, retrying in ${delayMs}ms`);
       setTimeout(connect, delayMs);
       delayMs = Math.min(delayMs * 2, 15_000);

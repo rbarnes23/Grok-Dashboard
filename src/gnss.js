@@ -204,7 +204,7 @@ async function lastCog() {
   return null;
 }
 
-export async function publishGnssReading(reading) {
+async function writeGnssReading(reading) {
   let cog = reading.cog;
   let cogHeld = false;
   if (cog == null) {
@@ -241,6 +241,14 @@ export async function publishGnssReading(reading) {
       utcSod: reading.utcSod ?? null,
     },
   });
+}
+
+let publishChain = Promise.resolve();
+
+export function publishGnssReading(reading) {
+  const run = publishChain.then(() => writeGnssReading(reading));
+  publishChain = run.then(() => undefined, () => undefined);
+  return run;
 }
 
 export async function ingestGnssDatagram(buffer, host = "") {

@@ -14,13 +14,16 @@ function finite(value) {
 export function utcText(value) {
   const sod = finite(value);
   if (sod == null || sod < 0 || sod >= 86400) return sod == null ? "—" : `${trimNumber(sod, 3)} s`;
-  const whole = Math.floor(sod + 1e-9);
-  const frac = sod - whole;
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
+  // Round to a tenth of a second, then carry, so 59.96s is the next minute and not :60.
+  const millis = ((Math.round(sod * 10) % 864000) + 864000) % 864000;
+  const tenths = millis % 10;
+  let whole = Math.floor(millis / 10);
   const seconds = whole % 60;
-  const secondText = frac > 0.0005
-    ? (seconds + frac).toFixed(1).padStart(4, "0")
+  whole = Math.floor(whole / 60);
+  const minutes = whole % 60;
+  const hours = Math.floor(whole / 60);
+  const secondText = tenths
+    ? `${String(seconds).padStart(2, "0")}.${tenths}`
     : String(seconds).padStart(2, "0");
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${secondText} UTC`;
 }
@@ -59,38 +62,69 @@ function qualityText(reading) {
   return "—";
 }
 
+function courseField(payload) {
+  const reported = Boolean(payload)
+    && (Object.prototype.hasOwnProperty.call(payload, "cog")
+      || Object.prototype.hasOwnProperty.call(payload, "cogt"));
+  return {
+    reported,
+    cog: normalizeCog(payload?.cog ?? payload?.cogt),
+  };
+}
+
 export function latestCog(signals) {
-  for (const signal of signals || []) {
+  const rows = signals || [];
+  let position = null;
+  let positionIndex = -1;
+  for (let index = 0; index < rows.length; index += 1) {
+    const signal = rows[index];
     if (!signal || signal.sample || signal.sourceId !== "rtk") continue;
     const lat = coord(signal.payload?.lat, -90, 90);
     const lon = coord(signal.payload?.lon, -180, 180);
     if (lat == null || lon == null) continue;
-    const cog = normalizeCog(signal.payload?.cog ?? signal.payload?.cogt);
-    const satellites = finite(signal.payload?.satellites ?? signal.payload?.sv);
-    const qualityCode = finite(signal.payload?.qualityCode ?? signal.payload?.q);
-    return {
-      lat,
-      lon,
-      alt: finite(signal.payload?.alt ?? signal.payload?.altitude),
-      quality: signal.payload?.quality ?? null,
-      qualityCode: qualityCode == null ? null : qualityCode,
-      satellites: satellites == null ? null : satellites,
-      hdop: finite(signal.payload?.hdop),
-      cog,
-      cogHeld: Boolean(signal.payload?.cogHeld) && cog != null,
-      speedKmh: finite(signal.payload?.speedKmh ?? signal.payload?.sog_kmh),
-      sep: finite(signal.payload?.sep),
-      diffAge: finite(signal.payload?.diffAge ?? signal.payload?.diff_age),
-      utcSod: finite(signal.payload?.utcSod ?? signal.payload?.utc_sod),
-      ver: finite(signal.payload?.ver),
-      flags: finite(signal.payload?.flags),
-      station: finite(signal.payload?.station),
-      reserved: finite(signal.payload?.reserved),
-      host: signal.payload?.host || "",
-      updatedAt: signal.updatedAt || null,
-    };
+    position = signal;
+    positionIndex = index;
+    break;
   }
-  return null;
+  if (!position) return null;
+  const own = courseField(position.payload);
+  let cog = own.cog;
+  let cogHeld = Boolean(position.payload?.cogHeld) && cog != null;
+  if (cog == null) {
+    for (let index = positionIndex + 1; index < rows.length; index += 1) {
+      const signal = rows[index];
+      if (!signal || signal.sample || signal.sourceId !== "rtk") continue;
+      const older = courseField(signal.payload);
+      if (older.cog == null) continue;
+      cog = older.cog;
+      cogHeld = true;
+      break;
+    }
+  }
+  const satellites = finite(position.payload?.satellites ?? position.payload?.sv);
+  const qualityCode = finite(position.payload?.qualityCode ?? position.payload?.q);
+  return {
+    lat: coord(position.payload?.lat, -90, 90),
+    lon: coord(position.payload?.lon, -180, 180),
+    alt: finite(position.payload?.alt ?? position.payload?.altitude),
+    quality: position.payload?.quality ?? null,
+    qualityCode: qualityCode == null ? null : qualityCode,
+    satellites: satellites == null ? null : satellites,
+    hdop: finite(position.payload?.hdop),
+    cog,
+    cogHeld,
+    cogReported: own.reported,
+    speedKmh: finite(position.payload?.speedKmh ?? position.payload?.sog_kmh),
+    sep: finite(position.payload?.sep),
+    diffAge: finite(position.payload?.diffAge ?? position.payload?.diff_age),
+    utcSod: finite(position.payload?.utcSod ?? position.payload?.utc_sod),
+    ver: finite(position.payload?.ver),
+    flags: finite(position.payload?.flags),
+    station: finite(position.payload?.station),
+    reserved: finite(position.payload?.reserved),
+    host: position.payload?.host || "",
+    updatedAt: position.updatedAt || null,
+  };
 }
 
 export function markerPresentation(reading) {
@@ -110,10 +144,13 @@ export function cogReadout(reading) {
   let cog = "—";
   let note = "";
   if (reading.cog == null) {
-    note = "cogt was nan, and there is no heading yet.";
-  } else if (reading.cogHeld) {
+    note = reading.cogReported ? "cogt was nan, and there is no heading yet." : "";
+  } else if (reading.cogHeld && reading.cogReported) {
     cog = `${trimNumber(reading.cog, 1)}° held`;
     note = "cogt was nan, so this is the last heading.";
+  } else if (reading.cogHeld) {
+    cog = `${trimNumber(reading.cog, 1)}° held`;
+    note = "Last heading.";
   } else {
     cog = `${trimNumber(reading.cog, 1)}°`;
   }
