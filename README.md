@@ -13,7 +13,7 @@ INGEST_TOKEN=choose-a-long-token npm start
 
 Open http://127.0.0.1:4173
 
-`PORT` changes the port. The board listens on `0.0.0.0`.
+`PORT` changes the port. The board listens on `0.0.0.0`. SIGTERM and SIGINT close the HTTP server, the GNSS socket, and the database, so `systemctl --user restart` can stop it cleanly.
 
 ## Post a reading
 

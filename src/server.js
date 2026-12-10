@@ -272,9 +272,23 @@ if (isMain) {
     process.exit(1);
   }
   startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}` })
-    .then(({ port, host, gnssUdp }) => {
-      console.error(`signal board listening on http://${host}:${port}`);
-      if (gnssUdp) console.error(`gnss udp listening on ${gnssUdp.host}:${gnssUdp.port}`);
+    .then((running) => {
+      console.error(`signal board listening on http://${running.host}:${running.port}`);
+      if (running.gnssUdp) console.error(`gnss udp listening on ${running.gnssUdp.host}:${running.gnssUdp.port}`);
+      let stopping = false;
+      const shutdown = (signal) => {
+        if (stopping) return;
+        stopping = true;
+        console.error(`signal board stopping (${signal})`);
+        running.stop()
+          .then(() => process.exit(0))
+          .catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+      };
+      process.on("SIGTERM", () => shutdown("SIGTERM"));
+      process.on("SIGINT", () => shutdown("SIGINT"));
     })
     .catch((error) => {
       console.error(error);
