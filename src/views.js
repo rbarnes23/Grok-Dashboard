@@ -21,13 +21,19 @@ function labelFor(url) {
   return `${url.hostname}:${port}`;
 }
 
+function customLabel(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  return text.slice(0, 80);
+}
+
 export function browserViews(env = process.env) {
   return [1, 2].map((slot) => {
     const configured = env[`VIEW_${slot}_URL`];
     const url = safeViewUrl(configured) || safeViewUrl(DEFAULTS[slot - 1]);
     return {
       id: `view-${slot}`,
-      label: labelFor(url),
+      label: customLabel(env[`VIEW_${slot}_LABEL`]) || labelFor(url),
       url: url.href,
     };
   });

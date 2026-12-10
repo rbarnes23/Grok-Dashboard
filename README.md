@@ -13,7 +13,7 @@ INGEST_TOKEN=choose-a-long-token npm start
 
 Open http://127.0.0.1:4173
 
-`PORT` changes the port. The board listens on `0.0.0.0`.
+`PORT` changes the port. The board listens on `0.0.0.0`. SIGTERM and SIGINT close the HTTP server, the GNSS socket, and the database, so `systemctl --user restart` can stop it cleanly.
 
 ## Post a reading
 
@@ -70,7 +70,16 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 ## Live views
 
-The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.
+The right side is two browser frames. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace the built-in addresses `http://100.109.182.59:8080/` and `http://100.109.182.59:8081/`. Only `http` and `https` URLs are accepted.
+
+`VIEW_1_LABEL` and `VIEW_2_LABEL` name the tiles. A blank label falls back to `hostname:port`.
+
+```bash
+VIEW_1_URL=http://100.109.182.59:8080/
+VIEW_1_LABEL=C920
+VIEW_2_URL=http://100.109.182.59:8889/picam/
+VIEW_2_LABEL=Pi cam
+```
 
 ## VisionBot cameras
 
@@ -85,9 +94,9 @@ npm start
 
 The board polls `GET /api/cameras` every 15 seconds and files one row per camera: preset, size, frame rate, and frame age. It does not pull JPEGs. Set `POLL_MS` to change the interval. A redirect from the camera host is refused.
 
-## RTK map
+## RTK
 
-The left side is a Google Map of the latest RTK fix. That does not need its own MCP server. The RTK bot already exposes the position, and the board draws whatever fix it has received.
+The board no longer embeds a Google Map. Latitude, longitude, quality, and satellites still show in the log and the reading. The course map is `/cog`.
 
 Post the fix the RTK bot reports:
 
@@ -98,11 +107,11 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
   -d '{"source":"rtk","title":"Fix fixed","payload":{"lat":0,"lon":0,"quality":"fixed","satellites":12,"ntrip":"streaming"}}'
 ```
 
-`publish_signal` with `source` set to `rtk` does the same thing. A `lat` and `lon` on `RTK_STATUS_URL` does too. Until one of those arrives, the map says it is waiting. Sample rows are not plotted.
+`publish_signal` with `source` set to `rtk` does the same thing. A `lat` and `lon` on `RTK_STATUS_URL` does too. Sample rows are not plotted on `/cog`.
 
 ## Course over ground
 
-`/cog` is a map of the latest RTK fix with an arrow aimed along true course over ground. The same page is linked from the board. It reuses the `rtk` source, so the existing RTK map keeps plotting the same latitude and longitude.
+`/cog` is a map of the latest RTK fix with an arrow aimed along true course over ground. The same page is linked from the board and framed on it. It reuses the `rtk` source.
 
 The Pi at `100.109.182.59` sends binary UDP datagrams to this machine’s Tailscale address `100.99.241.64`, port `8085`. Each datagram is one little-endian record, the same layout as `struct "<4sBBBBHHddddddddd"` (84 bytes):
 

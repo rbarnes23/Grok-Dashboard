@@ -13,6 +13,32 @@ import { startPollers } from "./pollers.js";
 import { board, ensureCatalog, publishSignal } from "./store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SHUTDOWN_MS = 8000;
+let activeRequests = 0;
+let drainResolve = () => {};
+let drain = Promise.resolve();
+
+function beginRequest() {
+  if (activeRequests === 0) {
+    drain = new Promise((resolve) => {
+      drainResolve = resolve;
+    });
+  }
+  activeRequests += 1;
+}
+
+function endRequest() {
+  activeRequests = Math.max(0, activeRequests - 1);
+  if (activeRequests === 0) drainResolve();
+}
+
+function requestsSettled(timeoutMs) {
+  if (activeRequests === 0) return Promise.resolve();
+  return Promise.race([
+    drain,
+    new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
 const publicDir = path.join(root, "public");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -209,7 +235,10 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
   await ensureCatalog();
   const pollers = startPollers();
   const server = http.createServer((req, res) => {
-    handleRequest(req, res);
+    beginRequest();
+    Promise.resolve()
+      .then(() => handleRequest(req, res))
+      .finally(endRequest);
   });
   const bridge = attachMotors(server, {
     mqttUrl: mqttUrl || "",
@@ -225,7 +254,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     try {
       udp.bound = await udp.ready;
     } catch (error) {
-      pollers.stop();
+      await pollers.stop();
       await bridge.close();
       await udp.stop();
       await new Promise((resolve) => server.close(resolve));
@@ -241,7 +270,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
       server.listen(chosenPort, chosenHost, resolve);
     });
   } catch (error) {
-    pollers.stop();
+    await pollers.stop();
     if (udp) await udp.stop();
     await bridge.close();
     await closeDb();
@@ -254,11 +283,14 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     host: chosenHost,
     gnssUdp: udp ? { host: udp.bound.address, port: udp.bound.port } : null,
     stop: async () => {
-      pollers.stop();
+      await pollers.stop(SHUTDOWN_MS);
       if (udp) await udp.stop();
       await bridge.close();
-      await new Promise((resolve) => server.close(resolve));
-      await closeDb();
+      const closed = new Promise((resolve) => server.close(resolve));
+      await requestsSettled(SHUTDOWN_MS);
+      server.closeAllConnections?.();
+      await closed;
+      await closeDb({ timeoutMs: SHUTDOWN_MS });
     },
   };
 }
@@ -272,9 +304,23 @@ if (isMain) {
     process.exit(1);
   }
   startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}` })
-    .then(({ port, host, gnssUdp }) => {
-      console.error(`signal board listening on http://${host}:${port}`);
-      if (gnssUdp) console.error(`gnss udp listening on ${gnssUdp.host}:${gnssUdp.port}`);
+    .then((running) => {
+      console.error(`signal board listening on http://${running.host}:${running.port}`);
+      if (running.gnssUdp) console.error(`gnss udp listening on ${running.gnssUdp.host}:${running.gnssUdp.port}`);
+      let stopping = false;
+      const shutdown = (signal) => {
+        if (stopping) return;
+        stopping = true;
+        console.error(`signal board stopping (${signal})`);
+        running.stop()
+          .then(() => process.exit(0))
+          .catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+      };
+      process.on("SIGTERM", () => shutdown("SIGTERM"));
+      process.on("SIGINT", () => shutdown("SIGINT"));
     })
     .catch((error) => {
       console.error(error);
