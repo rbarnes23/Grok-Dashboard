@@ -13,7 +13,7 @@ INGEST_TOKEN=choose-a-long-token npm start
 
 Open http://127.0.0.1:4173
 
-`PORT` changes the port. The board listens on `0.0.0.0`. SIGTERM and SIGINT close the HTTP server, the GNSS socket, and the database, so `systemctl --user restart` can stop it cleanly.
+`PORT` changes the port. The board listens on `0.0.0.0`. SIGTERM and SIGINT close the HTTP server, the Motors websocket, the GNSS socket, and the database. An open Motors tab does not hold the stop, and each shutdown step gives up after 5 seconds, so `systemctl --user restart` finishes well inside its 90 second limit.
 
 ## Post a reading
 

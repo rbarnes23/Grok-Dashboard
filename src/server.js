@@ -13,7 +13,23 @@ import { startPollers } from "./pollers.js";
 import { board, ensureCatalog, publishSignal } from "./store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SHUTDOWN_MS = 8000;
+const SHUTDOWN_MS = 5000;
+
+function within(ms, work) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    Promise.resolve()
+      .then(work)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      }, (error) => {
+        clearTimeout(timer);
+        console.error(error instanceof Error ? error.message : error);
+        resolve();
+      });
+  });
+}
 let activeRequests = 0;
 let drainResolve = () => {};
 let drain = Promise.resolve();
@@ -311,14 +327,14 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     host: chosenHost,
     gnssUdp: udp ? { host: udp.bound.address, port: udp.bound.port } : null,
     stop: async () => {
-      await pollers.stop(SHUTDOWN_MS);
-      if (udp) await udp.stop();
-      await bridge.close();
+      await within(SHUTDOWN_MS, () => pollers.stop());
       const closed = new Promise((resolve) => server.close(resolve));
-      await requestsSettled(SHUTDOWN_MS);
+      await within(SHUTDOWN_MS, () => bridge.close());
+      if (udp) await within(SHUTDOWN_MS, () => udp.stop());
+      await within(SHUTDOWN_MS, () => requestsSettled(SHUTDOWN_MS));
       server.closeAllConnections?.();
-      await closed;
-      await closeDb({ timeoutMs: SHUTDOWN_MS });
+      await within(SHUTDOWN_MS, () => closed);
+      await within(SHUTDOWN_MS, () => closeDb());
     },
   };
 }
