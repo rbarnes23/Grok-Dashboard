@@ -70,7 +70,16 @@ curl -s -X POST http://127.0.0.1:4173/api/ingest \
 
 ## Live views
 
-The right side is two browser frames for the tailnet pages at `100.109.182.59:8080` and `100.109.182.59:8081`. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace either address. Only `http` and `https` URLs are accepted.
+The right side is two browser frames. Your browser loads those pages directly, so they appear when this machine is on the tailnet. `VIEW_1_URL` and `VIEW_2_URL` replace the built-in addresses `http://100.109.182.59:8080/` and `http://100.109.182.59:8081/`. Only `http` and `https` URLs are accepted.
+
+`VIEW_1_LABEL` and `VIEW_2_LABEL` name the tiles. A blank label falls back to `hostname:port`.
+
+```bash
+VIEW_1_URL=http://100.109.182.59:8080/
+VIEW_1_LABEL=C920
+VIEW_2_URL=http://100.109.182.59:8889/picam/
+VIEW_2_LABEL=Pi cam
+```
 
 ## VisionBot cameras
 

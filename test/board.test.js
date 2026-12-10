@@ -130,6 +130,25 @@ test("view urls stay on http or https", () => {
   assert.equal(views[0].url, "http://100.109.182.59:8080/");
   assert.equal(views[1].url, "http://100.109.182.59:8081/cam");
   assert.equal(views[1].label, "100.109.182.59:8081");
+
+  const named = browserViews({
+    VIEW_1_URL: "http://100.109.182.59:8080/",
+    VIEW_1_LABEL: "C920",
+    VIEW_2_URL: "http://100.109.182.59:8889/picam/",
+    VIEW_2_LABEL: "  Pi cam  ",
+  });
+  assert.equal(named[0].label, "C920");
+  assert.equal(named[0].url, "http://100.109.182.59:8080/");
+  assert.equal(named[1].label, "Pi cam");
+  assert.equal(named[1].url, "http://100.109.182.59:8889/picam/");
+
+  const blank = browserViews({
+    VIEW_1_URL: "http://100.109.182.59:8080/",
+    VIEW_1_LABEL: "   ",
+    VIEW_2_URL: "http://100.109.182.59:8889/picam/",
+  });
+  assert.equal(blank[0].label, "100.109.182.59:8080");
+  assert.equal(blank[1].label, "100.109.182.59:8889");
 });
 
 test("the page is the signal board", async () => {

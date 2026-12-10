@@ -290,7 +290,7 @@ function renderMap() {
 
 function renderViews() {
   const views = board?.views || [];
-  const key = views.map((view) => view.url).join("|");
+  const key = views.map((view) => `${view.label}\n${view.url}`).join("|");
   if (key === viewKey && viewsEl.childElementCount === views.length) return;
   viewKey = key;
   viewsEl.replaceChildren();
