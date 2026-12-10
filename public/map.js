@@ -21,19 +21,3 @@ export function latestRtkFix(signals) {
   }
   return null;
 }
-
-export function googleMapEmbed(lat, lon) {
-  const latitude = coord(lat, -90, 90);
-  const longitude = coord(lon, -180, 180);
-  if (latitude == null || longitude == null) return null;
-  const q = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-  return `https://www.google.com/maps?q=${encodeURIComponent(q)}&z=18&output=embed`;
-}
-
-export function googleMapLink(lat, lon) {
-  const latitude = coord(lat, -90, 90);
-  const longitude = coord(lon, -180, 180);
-  if (latitude == null || longitude == null) return null;
-  const q = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
-  return `https://www.google.com/maps?q=${encodeURIComponent(q)}`;
-}

@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { pollOnce } from "../src/pollers.js";
 import { browserViews } from "../src/views.js";
-import { googleMapEmbed, latestRtkFix } from "../public/map.js";
+import { latestRtkFix } from "../public/map.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "signal-board-"));
 process.env.BOARD_DATA_DIR = dir;
@@ -69,11 +69,6 @@ test("the map uses the newest real RTK fix", () => {
   assert.equal(fix.lat, 28.2);
   assert.equal(fix.lon, -82.4);
   assert.equal(fix.quality, "fixed");
-  assert.equal(
-    googleMapEmbed(fix.lat, fix.lon),
-    "https://www.google.com/maps?q=28.200000%2C-82.400000&z=18&output=embed",
-  );
-  assert.equal(googleMapEmbed(91, 0), null);
   assert.equal(latestRtkFix([]), null);
 });
 
@@ -157,6 +152,9 @@ test("the page is the signal board", async () => {
   const html = await response.text();
   assert.match(html, /Signal board/);
   assert.match(html, /\/app\.js/);
+  assert.equal(html.includes("map-panel"), false);
+  assert.equal(html.includes("google.com/maps"), false);
+  assert.match(html, /href="\/cog"/);
   assert.match(html, /src="\/motors"/);
   assert.match(html, />Motors</);
   const motors = await fetch(`${base}/motors`);
