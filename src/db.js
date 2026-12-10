@@ -85,21 +85,32 @@ async function openLocal() {
   return db;
 }
 
+const DB_CLOSE_MS = 20000;
+
 export function closeDb() {
   if (closing) return closing;
   acceptWrites = false;
   closing = (async () => {
-    while (busy()) await waitUntilIdle();
-    if (pool) {
-      const ending = pool;
-      pool = undefined;
-      await ending.end();
-    }
-    if (local) {
-      const opening = local;
-      const db = await opening;
-      await db.close();
-      local = undefined;
+    let timer;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(resolve, DB_CLOSE_MS);
+    });
+    await Promise.race([waitUntilIdle(), deadline]);
+    clearTimeout(timer);
+    try {
+      if (pool) {
+        const ending = pool;
+        pool = undefined;
+        await ending.end();
+      }
+      if (local) {
+        const opening = local;
+        const db = await opening;
+        await db.close();
+        local = undefined;
+      }
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
     }
   })();
   return closing;
