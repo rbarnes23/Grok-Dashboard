@@ -32,7 +32,19 @@ function endRequest() {
   if (activeRequests === 0) drainResolve();
 }
 
-function requestsSettled(timeoutMs) {
+export function trackResponse(res) {
+  beginRequest();
+  let settled = false;
+  const done = () => {
+    if (settled) return;
+    settled = true;
+    endRequest();
+  };
+  res.once("finish", done);
+  res.once("close", done);
+}
+
+export function requestsSettled(timeoutMs) {
   if (activeRequests === 0) return Promise.resolve();
   return Promise.race([
     drain,
@@ -129,7 +141,16 @@ async function serveStatic(res, pathname) {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   });
-  createReadStream(file).pipe(res);
+  const stream = createReadStream(file);
+  stream.pipe(res);
+  await new Promise((resolve) => {
+    const done = () => resolve();
+    res.once("finish", done);
+    res.once("close", done);
+    stream.once("error", () => {
+      res.destroy();
+    });
+  });
 }
 
 export async function handleRequest(req, res) {
@@ -235,10 +256,17 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
   await ensureCatalog();
   const pollers = startPollers();
   const server = http.createServer((req, res) => {
-    beginRequest();
+    trackResponse(res);
     Promise.resolve()
       .then(() => handleRequest(req, res))
-      .finally(endRequest);
+      .catch((error) => {
+        console.error(error);
+        if (!res.headersSent) {
+          send(res, 500, { error: "Something went wrong." });
+        } else if (!res.writableEnded) {
+          res.destroy();
+        }
+      });
   });
   const bridge = attachMotors(server, {
     mqttUrl: mqttUrl || "",

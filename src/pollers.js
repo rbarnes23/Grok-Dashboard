@@ -1,3 +1,4 @@
+import { withDb } from "./db.js";
 import { markSource, publishSignal } from "./store.js";
 
 const CAMERA_URL = "PI_CAMERAS_BASE_URL";
@@ -246,7 +247,7 @@ export function startPollers({ poll = pollOnce } = {}) {
   const run = () => {
     if (stopped) return;
     const job = Promise.resolve()
-      .then(() => poll())
+      .then(() => withDb(() => poll()))
       .catch((error) => {
         console.error("poll failed", error instanceof Error ? error.message : error);
       })
@@ -257,13 +258,10 @@ export function startPollers({ poll = pollOnce } = {}) {
   timer.unref?.();
   run();
   return {
-    async stop(timeoutMs = 8000) {
+    async stop() {
       stopped = true;
       clearInterval(timer);
-      await Promise.race([
-        Promise.allSettled([...inflight]),
-        new Promise((resolve) => setTimeout(resolve, timeoutMs)),
-      ]);
+      await Promise.allSettled([...inflight]);
     },
   };
 }
