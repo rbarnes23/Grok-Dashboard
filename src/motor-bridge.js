@@ -132,8 +132,10 @@ export function attachMotors(httpServer, options = {}) {
 
   return {
     close: async () => {
+      for (const client of sockets.clients) client.terminate();
       await new Promise((resolve) => sockets.close(resolve));
-      if (mqttClient) await new Promise((resolve) => mqttClient.end(true, {}, resolve));
+      if (!mqttClient) return;
+      await new Promise((resolve) => mqttClient.end(true, {}, resolve));
     },
   };
 }

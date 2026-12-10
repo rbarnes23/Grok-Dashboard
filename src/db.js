@@ -9,25 +9,40 @@ const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 let pool;
 let local;
 let closing = null;
-let pending = 0;
+let acceptWrites = true;
+let operations = 0;
+let statements = 0;
 let idleWaiters = [];
 
+function busy() {
+  return operations > 0 || statements > 0;
+}
+
 function settleIdle() {
-  if (pending > 0) return;
+  if (busy()) return;
   const waiters = idleWaiters;
   idleWaiters = [];
   for (const resolve of waiters) resolve();
 }
 
-function waitIdle(timeoutMs) {
-  if (pending === 0) return Promise.resolve();
+function waitUntilIdle() {
+  if (!busy()) return Promise.resolve();
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs);
-    idleWaiters.push(() => {
-      clearTimeout(timer);
-      resolve();
-    });
+    idleWaiters.push(resolve);
   });
+}
+
+export async function withDb(work) {
+  if (!acceptWrites) {
+    throw Object.assign(new Error("The database is closing."), { status: 503 });
+  }
+  operations += 1;
+  try {
+    return await work();
+  } finally {
+    operations -= 1;
+    settleIdle();
+  }
 }
 
 export function iso(value) {
@@ -37,10 +52,10 @@ export function iso(value) {
 }
 
 export async function sql(text, params = []) {
-  if (closing) {
+  if (!acceptWrites) {
     throw Object.assign(new Error("The database is closing."), { status: 503 });
   }
-  pending += 1;
+  statements += 1;
   try {
     if (databaseUrl !== "") {
       pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
@@ -52,7 +67,7 @@ export async function sql(text, params = []) {
     });
     return (await (await local).query(text, params)).rows;
   } finally {
-    pending -= 1;
+    statements -= 1;
     settleIdle();
   }
 }
@@ -70,20 +85,32 @@ async function openLocal() {
   return db;
 }
 
-export function closeDb({ timeoutMs = 8000 } = {}) {
+const DB_CLOSE_MS = 20000;
+
+export function closeDb() {
   if (closing) return closing;
+  acceptWrites = false;
   closing = (async () => {
-    await waitIdle(timeoutMs);
-    if (pool) {
-      const ending = pool;
-      pool = undefined;
-      await ending.end();
-    }
-    if (local) {
-      const opening = local;
-      const db = await opening;
-      await db.close();
-      local = undefined;
+    let timer;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(resolve, DB_CLOSE_MS);
+    });
+    await Promise.race([waitUntilIdle(), deadline]);
+    clearTimeout(timer);
+    try {
+      if (pool) {
+        const ending = pool;
+        pool = undefined;
+        await ending.end();
+      }
+      if (local) {
+        const opening = local;
+        const db = await opening;
+        await db.close();
+        local = undefined;
+      }
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
     }
   })();
   return closing;

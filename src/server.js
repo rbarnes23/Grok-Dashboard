@@ -13,7 +13,23 @@ import { startPollers } from "./pollers.js";
 import { board, ensureCatalog, publishSignal } from "./store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SHUTDOWN_MS = 8000;
+const SHUTDOWN_MS = 5000;
+
+function within(ms, work) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    Promise.resolve()
+      .then(work)
+      .then(() => {
+        clearTimeout(timer);
+        resolve();
+      }, (error) => {
+        clearTimeout(timer);
+        console.error(error instanceof Error ? error.message : error);
+        resolve();
+      });
+  });
+}
 let activeRequests = 0;
 let drainResolve = () => {};
 let drain = Promise.resolve();
@@ -32,7 +48,19 @@ function endRequest() {
   if (activeRequests === 0) drainResolve();
 }
 
-function requestsSettled(timeoutMs) {
+export function trackResponse(res) {
+  beginRequest();
+  let settled = false;
+  const done = () => {
+    if (settled) return;
+    settled = true;
+    endRequest();
+  };
+  res.once("finish", done);
+  res.once("close", done);
+}
+
+export function requestsSettled(timeoutMs) {
   if (activeRequests === 0) return Promise.resolve();
   return Promise.race([
     drain,
@@ -129,7 +157,16 @@ async function serveStatic(res, pathname) {
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   });
-  createReadStream(file).pipe(res);
+  const stream = createReadStream(file);
+  stream.pipe(res);
+  await new Promise((resolve) => {
+    const done = () => resolve();
+    res.once("finish", done);
+    res.once("close", done);
+    stream.once("error", () => {
+      res.destroy();
+    });
+  });
 }
 
 export async function handleRequest(req, res) {
@@ -231,14 +268,32 @@ function motorCount() {
   return count;
 }
 
-export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod, gnssUdp } = {}) {
+async function shutDown({ pollers, bridge, udp, server }) {
+  await within(SHUTDOWN_MS, () => pollers.stop());
+  const closed = new Promise((resolve) => server.close(resolve));
+  await within(SHUTDOWN_MS, () => bridge.close());
+  if (udp) await within(SHUTDOWN_MS, () => udp.stop());
+  await within(SHUTDOWN_MS, () => requestsSettled(SHUTDOWN_MS));
+  server.closeAllConnections?.();
+  await within(SHUTDOWN_MS, () => closed);
+  await closeDb();
+}
+
+export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod, gnssUdp, poll } = {}) {
   await ensureCatalog();
-  const pollers = startPollers();
+  const pollers = startPollers(poll ? { poll } : {});
   const server = http.createServer((req, res) => {
-    beginRequest();
+    trackResponse(res);
     Promise.resolve()
       .then(() => handleRequest(req, res))
-      .finally(endRequest);
+      .catch((error) => {
+        console.error(error);
+        if (!res.headersSent) {
+          send(res, 500, { error: "Something went wrong." });
+        } else if (!res.writableEnded) {
+          res.destroy();
+        }
+      });
   });
   const bridge = attachMotors(server, {
     mqttUrl: mqttUrl || "",
@@ -254,11 +309,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     try {
       udp.bound = await udp.ready;
     } catch (error) {
-      await pollers.stop();
-      await bridge.close();
-      await udp.stop();
-      await new Promise((resolve) => server.close(resolve));
-      await closeDb();
+      await shutDown({ pollers, bridge, udp, server });
       throw error;
     }
   }
@@ -270,10 +321,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
       server.listen(chosenPort, chosenHost, resolve);
     });
   } catch (error) {
-    await pollers.stop();
-    if (udp) await udp.stop();
-    await bridge.close();
-    await closeDb();
+    await shutDown({ pollers, bridge, udp, server });
     throw error;
   }
   const address = server.address();
@@ -282,16 +330,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     port: typeof address === "object" && address ? address.port : chosenPort,
     host: chosenHost,
     gnssUdp: udp ? { host: udp.bound.address, port: udp.bound.port } : null,
-    stop: async () => {
-      await pollers.stop(SHUTDOWN_MS);
-      if (udp) await udp.stop();
-      await bridge.close();
-      const closed = new Promise((resolve) => server.close(resolve));
-      await requestsSettled(SHUTDOWN_MS);
-      server.closeAllConnections?.();
-      await closed;
-      await closeDb({ timeoutMs: SHUTDOWN_MS });
-    },
+    stop: () => shutDown({ pollers, bridge, udp, server }),
   };
 }
 

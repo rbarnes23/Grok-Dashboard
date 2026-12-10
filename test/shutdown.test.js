@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,7 +29,7 @@ test.after(async () => {
 
 test("shutdown waits for an in-flight poll and then closes the database", async () => {
   const { startPollers } = await import("../src/pollers.js");
-  const { sql, closeDb } = await import("../src/db.js");
+  const { sql, closeDb, withDb } = await import("../src/db.js");
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -57,8 +58,40 @@ test("shutdown waits for an in-flight poll and then closes the database", async 
 
   const rows = await sql("select 1 as n");
   assert.equal(Number(rows[0].n), 1);
-  await closeDb();
+  let releaseGap;
+  const gap = new Promise((resolve) => {
+    releaseGap = resolve;
+  });
+  let closed = false;
+  const writing = withDb(async () => {
+    await sql("select 1 as n");
+    await gap;
+    await sql("select 1 as n");
+  });
+  const closing = closeDb().then(() => {
+    closed = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(closed, false);
+  releaseGap();
+  await assert.rejects(writing, /closing/);
+  await closing;
   await assert.rejects(() => sql("select 1"), /closing/);
+});
+
+test("a response stays open until it finishes", async () => {
+  const { trackResponse, requestsSettled } = await import("../src/server.js");
+  const res = new EventEmitter();
+  trackResponse(res);
+  let settled = false;
+  const waiting = requestsSettled(2000).then(() => {
+    settled = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(settled, false);
+  res.emit("finish");
+  await waiting;
+  assert.equal(settled, true);
 });
 
 test("SIGTERM closes the server and the database", async () => {

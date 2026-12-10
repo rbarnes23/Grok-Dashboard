@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { iso, sql } from "./db.js";
+import { iso, sql, withDb } from "./db.js";
 import { browserViews } from "./views.js";
 
 const LEVELS = new Set(["info", "warn", "alert"]);
@@ -163,6 +163,7 @@ function rowSignal(row) {
 }
 
 export async function ensureCatalog() {
+  return withDb(async () => {
   for (const source of CATALOG) {
     await sql(
       `insert into sources (id, name, kind, summary)
@@ -190,6 +191,7 @@ export async function ensureCatalog() {
       [id],
     );
   }
+  });
 }
 
 async function ensureSource(input) {
@@ -224,6 +226,7 @@ async function ensureSource(input) {
 }
 
 export async function publishSignal(input, { sample = false } = {}) {
+  return withDb(async () => {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw Object.assign(new Error("Expected a JSON object."), { status: 400 });
   }
@@ -281,9 +284,11 @@ export async function publishSignal(input, { sample = false } = {}) {
     );
   }
   return { created: true, signal: rowSignal(inserted[0]) };
+  });
 }
 
 export async function markSource(id, { status, error = "" }) {
+  return withDb(async () => {
   const sourceId = normalizeSourceId(id);
   await sql(
     `update sources set
@@ -293,6 +298,7 @@ export async function markSource(id, { status, error = "" }) {
      where id = $1`,
     [sourceId, status, cleanText(error, 300)],
   );
+  });
 }
 
 function presentStatus(row, hasLive) {
@@ -307,6 +313,7 @@ function presentStatus(row, hasLive) {
 }
 
 export async function board() {
+  return withDb(async () => {
   const sources = await sql(
     `select id, name, kind, summary, status, last_seen, last_error from sources order by name`,
   );
@@ -347,9 +354,11 @@ export async function board() {
     signals: presentedSignals,
     views: browserViews(),
   };
+  });
 }
 
 export async function recentSignals({ source, limit = 20 } = {}) {
+  return withDb(async () => {
   const cap = Math.max(1, Math.min(50, Number(limit) || 20));
   const params = [];
   let where = "where sample = false";
@@ -366,4 +375,5 @@ export async function recentSignals({ source, limit = 20 } = {}) {
     params,
   );
   return rows.map(rowSignal);
+  });
 }
