@@ -6,7 +6,60 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+const savedPoll = process.env.POLL;
+const savedData = process.env.BOARD_DATA_DIR;
+const savedDatabase = process.env.DATABASE_URL;
+delete process.env.POLL;
+process.env.DATABASE_URL = "";
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const dir = await mkdtemp(path.join(tmpdir(), "signal-shutdown-db-"));
+process.env.BOARD_DATA_DIR = dir;
+
+test.after(async () => {
+  if (savedPoll === undefined) delete process.env.POLL;
+  else process.env.POLL = savedPoll;
+  if (savedData === undefined) delete process.env.BOARD_DATA_DIR;
+  else process.env.BOARD_DATA_DIR = savedData;
+  if (savedDatabase === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = savedDatabase;
+  await rm(dir, { recursive: true, force: true });
+});
+
+test("shutdown waits for an in-flight poll and then closes the database", async () => {
+  const { startPollers } = await import("../src/pollers.js");
+  const { sql, closeDb } = await import("../src/db.js");
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let entered = false;
+  const pollers = startPollers({
+    poll: async () => {
+      entered = true;
+      await gate;
+    },
+  });
+  const started = Date.now();
+  while (!entered && Date.now() - started < 2000) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(entered, true);
+  let finished = false;
+  const stopping = pollers.stop(2000).then(() => {
+    finished = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(finished, false);
+  release();
+  await stopping;
+  assert.equal(finished, true);
+
+  const rows = await sql("select 1 as n");
+  assert.equal(Number(rows[0].n), 1);
+  await closeDb();
+  await assert.rejects(() => sql("select 1"), /closing/);
+});
 
 test("SIGTERM closes the server and the database", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "signal-shutdown-"));

@@ -238,21 +238,32 @@ export async function pollOnce({ env = process.env, fetchImpl = globalThis.fetch
   await pollWeather(env, fetchImpl);
 }
 
-export function startPollers() {
-  if (process.env.POLL === "0") return { stop() {} };
+export function startPollers({ poll = pollOnce } = {}) {
+  if (process.env.POLL === "0") return { async stop() {} };
   const ms = Math.max(5000, Number(process.env.POLL_MS) || 15000);
-  const timer = setInterval(() => {
-    pollOnce().catch((error) => {
-      console.error("poll failed", error instanceof Error ? error.message : error);
-    });
-  }, ms);
+  let stopped = false;
+  const inflight = new Set();
+  const run = () => {
+    if (stopped) return;
+    const job = Promise.resolve()
+      .then(() => poll())
+      .catch((error) => {
+        console.error("poll failed", error instanceof Error ? error.message : error);
+      })
+      .finally(() => inflight.delete(job));
+    inflight.add(job);
+  };
+  const timer = setInterval(run, ms);
   timer.unref?.();
-  pollOnce().catch((error) => {
-    console.error("poll failed", error instanceof Error ? error.message : error);
-  });
+  run();
   return {
-    stop() {
+    async stop(timeoutMs = 8000) {
+      stopped = true;
       clearInterval(timer);
+      await Promise.race([
+        Promise.allSettled([...inflight]),
+        new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
     },
   };
 }
