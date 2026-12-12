@@ -1,5 +1,5 @@
 import dgram from "node:dgram";
-import { ingestBnoDatagram } from "./bno055.js";
+import { ingestBnoDatagram, parseBnoPacket } from "./bno055.js";
 
 export function bnoUdpSettings({ bnoUdp, env = process.env } = {}) {
   if (bnoUdp === false) return null;
@@ -51,10 +51,13 @@ export function startBnoUdp({ port, host, onDatagram = ingestBnoDatagram } = {})
 
   socket.on("message", (msg, rinfo) => {
     if (!msg || msg.length > 65_536) return;
-    latest = {
-      msg: Buffer.from(msg),
-      from: `${rinfo?.address || ""}:${rinfo?.port ?? ""}`,
-    };
+    const copy = Buffer.from(msg);
+    const from = `${rinfo?.address || ""}:${rinfo?.port ?? ""}`;
+    if (!parseBnoPacket(copy, from)) {
+      console.error(`bno udp ${from || "unknown"} unexpected ${copy.subarray(0, 32).toString("hex")}`);
+      return;
+    }
+    latest = { msg: copy, from };
     pump();
   });
 

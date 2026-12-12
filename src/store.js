@@ -357,7 +357,7 @@ export async function board() {
   });
 }
 
-export async function recentSignals({ source, limit = 20 } = {}) {
+export async function recentSignals({ source, title, limit = 20 } = {}) {
   return withDb(async () => {
   const cap = Math.max(1, Math.min(50, Number(limit) || 20));
   const params = [];
@@ -365,6 +365,10 @@ export async function recentSignals({ source, limit = 20 } = {}) {
   if (source) {
     params.push(normalizeSourceId(source));
     where += ` and source_id = $${params.length}`;
+  }
+  if (title) {
+    params.push(cleanText(title, 160));
+    where += ` and title = $${params.length}`;
   }
   params.push(cap);
   const rows = await sql(

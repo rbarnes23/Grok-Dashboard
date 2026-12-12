@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { encodeBnoPacket, formatBnoBody, parseBnoPacket } from "../src/bno055.js";
-import { bnoUdpSettings } from "../src/bno055-udp.js";
+import { bnoUdpSettings, startBnoUdp } from "../src/bno055-udp.js";
 import { latestEuler } from "../public/euler.js";
 
 const dir = await mkdtemp(path.join(tmpdir(), "signal-bno-"));
@@ -219,4 +219,95 @@ test("a BNO055 datagram turns the attitude page and a missing heading is held", 
   assert.equal(axes.reading.pitch, 1.5);
   assert.equal(axes.reading.pitchHeld, true);
   assert.equal(axes.reading.headingHeld, false);
+});
+
+async function postEuler(title, payload) {
+  const response = await fetch(`${base}/api/ingest`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-token-value",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ source: "euler", title, payload }),
+  });
+  assert.ok(response.status === 200 || response.status === 201, response.status);
+}
+
+test("a NaN angle holds the Attitude row, not a newer euler note", async () => {
+  await postEuler("Attitude", { heading: 15, yaw: 15, roll: 1, pitch: 2 });
+  await postEuler("Note", { heading: 77, yaw: 77, roll: 77, pitch: 77 });
+  await sendUdp(encodeBnoPacket({ ...sample, heading: Number.NaN, roll: 4, pitch: 5 }));
+  const held = await waitAttitude((signal, reading) => reading && reading.headingHeld && reading.roll === 4);
+  assert.equal(held.reading.heading, 15);
+  assert.equal(held.reading.pitch, 5);
+  assert.notEqual(held.reading.heading, 77);
+});
+
+test("a missing angle stays missing instead of becoming zero", async () => {
+  await postEuler("Attitude", { heading: null, yaw: null, roll: null, pitch: null, quatW: null });
+  await sendUdp(encodeBnoPacket({
+    ...sample,
+    heading: Number.NaN,
+    roll: Number.NaN,
+    pitch: Number.NaN,
+    quatW: Number.NaN,
+    quatX: Number.NaN,
+    quatY: Number.NaN,
+    quatZ: Number.NaN,
+  }));
+  const missing = await waitAttitude((signal) => signal.body.includes("H=None") && signal.payload.headingHeld === false);
+  assert.equal(missing.reading, null);
+  assert.equal(missing.signal.payload.heading, null);
+  assert.equal(missing.signal.payload.roll, null);
+  assert.equal(missing.signal.payload.pitch, null);
+  assert.equal(missing.signal.payload.quatW, null);
+  assert.equal(missing.signal.payload.yaw, null);
+});
+
+test("a bad datagram does not discard a valid packet still waiting", async () => {
+  const seen = [];
+  let release = () => {};
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  let markStarted = () => {};
+  const started = new Promise((resolve) => {
+    markStarted = resolve;
+  });
+  const udp = startBnoUdp({
+    port: 0,
+    host: "127.0.0.1",
+    onDatagram: async (msg) => {
+      seen.push(Buffer.from(msg));
+      if (seen.length === 1) markStarted();
+      await gate;
+    },
+  });
+  try {
+    const bound = await udp.ready;
+    const send = (packet) => new Promise((resolve, reject) => {
+      const socket = dgram.createSocket("udp4");
+      socket.send(packet, bound.port, "127.0.0.1", (error) => {
+        socket.close();
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    await send(encodeBnoPacket({ ...sample, heading: 11 }));
+    await started;
+    await send(encodeBnoPacket({ ...sample, heading: 22 }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await send(Buffer.from("not a bno packet"));
+    release();
+    const start = Date.now();
+    while (seen.length < 2 && Date.now() - start < 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(seen.length, 2);
+    assert.equal(parseBnoPacket(seen[0]).heading, 11);
+    assert.equal(parseBnoPacket(seen[1]).heading, 22);
+  } finally {
+    release();
+    await udp.stop();
+  }
 });

@@ -59,10 +59,15 @@ function show(reading) {
   }
 }
 
+let loadGeneration = 0;
+
 async function load() {
+  const generation = ++loadGeneration;
   const response = await fetch("/api/board", { cache: "no-store" });
+  if (generation !== loadGeneration) return;
   if (!response.ok) throw new Error("board");
   const board = await response.json();
+  if (generation !== loadGeneration) return;
   show(latestEuler(board.signals));
 }
 

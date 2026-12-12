@@ -1,6 +1,8 @@
 function numberFrom(payload, keys) {
   for (const key of keys) {
-    const value = Number(payload?.[key]);
+    const raw = payload?.[key];
+    if (raw == null || raw === "") continue;
+    const value = Number(raw);
     if (Number.isFinite(value)) return value;
   }
   return null;
