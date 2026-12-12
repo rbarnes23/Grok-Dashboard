@@ -109,6 +109,8 @@ test("SIGTERM closes the server and the database", async () => {
   };
   delete env.COG_UDP_PORT;
   delete env.COG_UDP_HOST;
+  env.BNO_UDP_PORT = "";
+  delete env.BNO_UDP_HOST;
   const child = spawn(process.execPath, ["src/server.js"], {
     cwd: root,
     env,

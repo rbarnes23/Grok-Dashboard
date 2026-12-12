@@ -16,6 +16,8 @@ process.env.POLL = "0";
 process.env.DATABASE_URL = "";
 delete process.env.COG_UDP_PORT;
 delete process.env.COG_UDP_HOST;
+delete process.env.BNO_UDP_PORT;
+delete process.env.BNO_UDP_HOST;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.COG_MAP_PROVIDER;
 
@@ -41,10 +43,11 @@ test("health and the first board are sample readings for the known bots", async 
   assert.deepEqual(await health.json(), { ok: true });
 
   const snapshot = await board();
+  assert.equal(running.bnoUdp, null);
   assert.equal(snapshot.mode, "sample");
   assert.equal(snapshot.ingestEnabled, true);
   const names = snapshot.sources.map((source) => source.name).sort();
-  assert.deepEqual(names, ["Alexa", "BMP280", "Euler", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
+  assert.deepEqual(names, ["Alexa", "BMP280", "BNO055", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "visionbot" && signal.sample), true);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "weather"), false);
   assert.deepEqual(snapshot.views.map((view) => view.label), ["100.109.182.59:8080", "100.109.182.59:8081"]);
@@ -77,6 +80,8 @@ test("the Euler page turns with roll, pitch, and yaw", async () => {
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /euler-craft/);
+  assert.match(html, /Heading/);
+  assert.match(html, /Quaternion/);
   assert.match(html, /Roll/);
   const { latestEuler } = await import("../public/euler.js");
   const reading = latestEuler([
@@ -93,6 +98,26 @@ test("the Euler page turns with roll, pitch, and yaw", async () => {
   assert.equal(reading.pitch, -4);
   assert.equal(reading.yaw, 40);
   assert.equal(latestEuler([{ sample: false, sourceId: "euler", payload: { roll: 1, pitch: 2 } }]), null);
+  assert.equal(
+    latestEuler([{ sample: false, sourceId: "euler", payload: { roll: null, pitch: 1, yaw: 2, quatW: null } }]),
+    null,
+  );
+  const zeroIsReal = latestEuler([{
+    sample: false,
+    sourceId: "euler",
+    payload: { roll: 0, pitch: 2, yaw: 3, quatW: null, quatX: 0 },
+  }]);
+  assert.equal(zeroIsReal.roll, 0);
+  assert.equal(zeroIsReal.quatW, null);
+  assert.equal(zeroIsReal.quatX, 0);
+  assert.equal(latestEuler([
+    { sample: false, sourceId: "euler", title: "Note", payload: { roll: 9, pitch: 9, yaw: 9 } },
+    { sample: false, sourceId: "euler", title: "Attitude", payload: { roll: 1, pitch: 2, yaw: 3 } },
+  ]).yaw, 3);
+  assert.equal(latestEuler([
+    { sample: false, sourceId: "euler", title: "Attitude", payload: { roll: null, pitch: null, yaw: null } },
+    { sample: false, sourceId: "euler", title: "Note", payload: { roll: 9, pitch: 9, yaw: 9 } },
+  ]), null);
 });
 
 test("the BMP280 page reads temperature, pressure, and altitude", async () => {

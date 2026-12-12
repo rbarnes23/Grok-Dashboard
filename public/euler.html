@@ -4,11 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Euler</title>
+    <title>BNO055</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body class="sensor-page euler-page">
-    <p class="sensor-kicker">Roll · pitch · yaw</p>
+    <p class="sensor-kicker">BNO055 · heading · roll · pitch</p>
     <div class="euler-stage" aria-hidden="true">
       <div class="euler-camera">
         <div class="euler-pad">
@@ -47,11 +47,13 @@
       </div>
     </div>
     <dl class="euler-readout">
+      <div><dt>Heading</dt><dd id="euler-heading">—</dd></div>
       <div><dt>Roll</dt><dd id="euler-roll">—</dd></div>
       <div><dt>Pitch</dt><dd id="euler-pitch">—</dd></div>
-      <div><dt>Yaw</dt><dd id="euler-yaw">—</dd></div>
+      <div class="wide"><dt>Quaternion</dt><dd id="euler-quat">—</dd></div>
+      <div><dt title="sys, gyro, accel, mag">Calibration</dt><dd id="euler-cal">—</dd></div>
     </dl>
-    <p id="euler-wait" class="sensor-wait">Waiting for roll, pitch, and yaw.</p>
+    <p id="euler-wait" class="sensor-wait">Waiting for a BNO055 orientation packet.</p>
     <p id="euler-when" class="sensor-when"></p>
     <script src="/euler-page.js" type="module"></script>
   </body>

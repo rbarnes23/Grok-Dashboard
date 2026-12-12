@@ -52,9 +52,9 @@ export const CATALOG = [
   },
   {
     id: "euler",
-    name: "Euler",
+    name: "BNO055",
     kind: "bot",
-    summary: "Roll, pitch, and yaw for the attitude object.",
+    summary: "Heading, roll, pitch, and quaternion from BNO055 orientation packets.",
   },
 ];
 
@@ -107,7 +107,7 @@ const SAMPLES = [
     id: "sample-euler",
     source: "euler",
     title: "No attitude posted",
-    body: "Sample row. Roll, pitch, and yaw turn the object on the Euler page when a reading is posted.",
+    body: "Sample row. A BNO055 orientation packet on UDP replaces this with heading, roll, pitch, and calibration.",
     payload: { sample: true },
   },
 ];
@@ -357,7 +357,7 @@ export async function board() {
   });
 }
 
-export async function recentSignals({ source, limit = 20 } = {}) {
+export async function recentSignals({ source, title, limit = 20 } = {}) {
   return withDb(async () => {
   const cap = Math.max(1, Math.min(50, Number(limit) || 20));
   const params = [];
@@ -365,6 +365,10 @@ export async function recentSignals({ source, limit = 20 } = {}) {
   if (source) {
     params.push(normalizeSourceId(source));
     where += ` and source_id = $${params.length}`;
+  }
+  if (title) {
+    params.push(cleanText(title, 160));
+    where += ` and title = $${params.length}`;
   }
   params.push(cap);
   const rows = await sql(
