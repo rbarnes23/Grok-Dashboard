@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>BNO055</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="sensor-page euler-page">
+    <p class="sensor-kicker">BNO055 · heading · roll · pitch</p>
+    <div class="euler-stage" aria-hidden="true">
+      <div class="euler-camera">
+        <div class="euler-pad">
+          <span class="rose n">N</span>
+          <span class="rose e">E</span>
+          <span class="rose s">S</span>
+          <span class="rose w">W</span>
+        </div>
+        <div class="euler-craft" id="euler-craft">
+          <div class="cube hull" style="--w: 48px; --h: 96px; --d: 32px">
+            <i class="f front"></i><i class="f back"></i>
+            <i class="f left"></i><i class="f right"></i>
+            <i class="f top"></i><i class="f bottom"></i>
+          </div>
+          <div class="cube nose" style="--w: 28px; --h: 34px; --d: 22px">
+            <i class="f front"></i><i class="f back"></i>
+            <i class="f left"></i><i class="f right"></i>
+            <i class="f top"></i><i class="f bottom"></i>
+          </div>
+          <div class="cube wing left" style="--w: 78px; --h: 22px; --d: 8px">
+            <i class="f front"></i><i class="f back"></i>
+            <i class="f left"></i><i class="f right"></i>
+            <i class="f top"></i><i class="f bottom"></i>
+          </div>
+          <div class="cube wing right" style="--w: 78px; --h: 22px; --d: 8px">
+            <i class="f front"></i><i class="f back"></i>
+            <i class="f left"></i><i class="f right"></i>
+            <i class="f top"></i><i class="f bottom"></i>
+          </div>
+          <div class="cube fin" style="--w: 8px; --h: 26px; --d: 36px">
+            <i class="f front"></i><i class="f back"></i>
+            <i class="f left"></i><i class="f right"></i>
+            <i class="f top"></i><i class="f bottom"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+    <dl class="euler-readout">
+      <div><dt>Heading</dt><dd id="euler-heading">—</dd></div>
+      <div><dt>Roll</dt><dd id="euler-roll">—</dd></div>
+      <div><dt>Pitch</dt><dd id="euler-pitch">—</dd></div>
+      <div class="wide"><dt>Quaternion</dt><dd id="euler-quat">—</dd></div>
+      <div><dt title="sys, gyro, accel, mag">Calibration</dt><dd id="euler-cal">—</dd></div>
+    </dl>
+    <p id="euler-wait" class="sensor-wait">Waiting for a BNO055 orientation packet.</p>
+    <p id="euler-when" class="sensor-when"></p>
+    <script src="/euler-page.js" type="module"></script>
+  </body>
+</html>

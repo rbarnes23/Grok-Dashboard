@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>BMP280</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="sensor-page">
+    <p class="sensor-kicker">BMP280</p>
+    <p id="sensor-wait" class="sensor-wait">Waiting for a reading.</p>
+    <div id="sensor-readout" hidden>
+      <p id="sensor-temp" class="sensor-temp"></p>
+      <p id="sensor-temp-c" class="sensor-sub"></p>
+      <dl class="sensor-facts">
+        <div>
+          <dt>Pressure</dt>
+          <dd id="sensor-pressure"></dd>
+        </div>
+        <div>
+          <dt>Altitude</dt>
+          <dd id="sensor-altitude"></dd>
+        </div>
+      </dl>
+      <p id="sensor-when" class="sensor-when"></p>
+    </div>
+    <script src="/bmp280-page.js" type="module"></script>
+  </body>
+</html>

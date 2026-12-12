@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Signal board</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div>
+        <p class="eyebrow">Field log</p>
+        <h1>Signal board</h1>
+        <p class="lede">VisionBot, the RTK receiver, Alexa, and any other bot that posts a reading.</p>
+      </div>
+      <div class="mast-meta">
+        <p id="clock"></p>
+        <p id="counts"></p>
+        <p class="mast-links"><a href="/cog">Course over ground</a></p>
+      </div>
+    </header>
+    <p id="banner" class="banner" hidden></p>
+    <article class="browser motors-board">
+      <div class="browser-bar">
+        <span>Motors</span>
+        <a href="/motors" target="_blank" rel="noopener noreferrer">Open</a>
+      </div>
+      <iframe class="motors-frame" src="/motors" title="Motors"></iframe>
+    </article>
+    <div class="layout">
+      <div class="main-col">
+        <article class="browser sensor-slot">
+          <div class="browser-bar">
+            <span>COG</span>
+            <a href="/cog" target="_blank" rel="noopener noreferrer">Open</a>
+          </div>
+          <iframe class="sensor-frame cog-frame" src="/cog" title="Course over ground"></iframe>
+        </article>
+        <article class="browser sensor-slot">
+          <div class="browser-bar">
+            <span>BNO055</span>
+            <a href="/euler" target="_blank" rel="noopener noreferrer">Open</a>
+          </div>
+          <iframe class="sensor-frame euler-frame" src="/euler" title="BNO055 orientation"></iframe>
+        </article>
+        <article class="browser sensor-slot">
+          <div class="browser-bar">
+            <span>BMP280</span>
+            <a href="/bmp280" target="_blank" rel="noopener noreferrer">Open</a>
+          </div>
+          <iframe class="sensor-frame" src="/bmp280" title="BMP280"></iframe>
+        </article>
+        <nav id="sources" aria-label="Sources"></nav>
+        <section class="log-wrap">
+          <div class="section-head">
+            <h2>Log</h2>
+            <p id="log-note"></p>
+          </div>
+          <div id="log"></div>
+        </section>
+        <section id="reading" aria-live="polite">
+          <div class="section-head">
+            <h2>Reading</h2>
+          </div>
+          <div id="reading-body"></div>
+        </section>
+      </div>
+      <aside id="views" aria-label="Tailnet views"></aside>
+    </div>
+    <footer id="foot"></footer>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>
