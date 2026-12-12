@@ -61,9 +61,9 @@ The board has a Motors frame across the top of the log. Three sliders move motor
 
 The log column has an attitude page. A small craft turns with the BNO055 heading, roll, and pitch. Positive roll lowers the right side, positive pitch raises the nose, and a positive heading turns the nose to the right. The same page is at `/euler`.
 
-The sensor sends binary UDP datagrams. `npm start` listens on UDP `8086`, the same port as the Python listener. `BNO_UDP_HOST` defaults to `0.0.0.0`. Set `BNO_UDP_PORT` to another port, or leave it empty to leave the socket closed. Motors still use the MQTT broker. This socket does not.
+The sensor sends binary UDP datagrams. The socket stays closed until `BNO_UDP_PORT` is set, the same way course-over-ground waits for `COG_UDP_PORT`. Port `8086` matches the Python listener. `BNO_UDP_HOST` defaults to `0.0.0.0` once the port is set; set it to one address to listen only there. Motors still use the MQTT broker. This socket does not.
 
-Only one program can bind UDP 8086. Stop the Python listener before starting the board, or point `BNO_UDP_PORT` at a free port. The second bind fails.
+Only one program can bind the chosen port. Stop the Python listener before starting the board on `8086`. The second bind fails.
 
 Each datagram is one little-endian record, the same layout as `struct "<4sBBBBBBHddddddddd"` (84 bytes):
 

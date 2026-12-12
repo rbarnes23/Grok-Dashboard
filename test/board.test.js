@@ -43,6 +43,7 @@ test("health and the first board are sample readings for the known bots", async 
   assert.deepEqual(await health.json(), { ok: true });
 
   const snapshot = await board();
+  assert.equal(running.bnoUdp, null);
   assert.equal(snapshot.mode, "sample");
   assert.equal(snapshot.ingestEnabled, true);
   const names = snapshot.sources.map((source) => source.name).sort();

@@ -348,13 +348,13 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
   };
 }
 
+// Closed until BNO_UDP_PORT is set. The packet has no token, so a default
+// listener would let any reachable peer overwrite the attitude row.
 function bnoListen() {
   const raw = process.env.BNO_UDP_PORT;
+  if (raw === undefined || !String(raw).trim()) return false;
+  const port = Number(String(raw).trim());
   const host = process.env.BNO_UDP_HOST?.trim() || "0.0.0.0";
-  if (raw === undefined) return { port: 8086, host };
-  const text = raw.trim();
-  if (!text) return false;
-  const port = Number(text);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     console.error("BNO_UDP_PORT must be a UDP port from 1 to 65535");
     process.exit(1);
