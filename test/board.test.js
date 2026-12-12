@@ -110,6 +110,14 @@ test("the Euler page turns with roll, pitch, and yaw", async () => {
   assert.equal(zeroIsReal.roll, 0);
   assert.equal(zeroIsReal.quatW, null);
   assert.equal(zeroIsReal.quatX, 0);
+  assert.equal(latestEuler([
+    { sample: false, sourceId: "euler", title: "Note", payload: { roll: 9, pitch: 9, yaw: 9 } },
+    { sample: false, sourceId: "euler", title: "Attitude", payload: { roll: 1, pitch: 2, yaw: 3 } },
+  ]).yaw, 3);
+  assert.equal(latestEuler([
+    { sample: false, sourceId: "euler", title: "Attitude", payload: { roll: null, pitch: null, yaw: null } },
+    { sample: false, sourceId: "euler", title: "Note", payload: { roll: 9, pitch: 9, yaw: 9 } },
+  ]), null);
 });
 
 test("the BMP280 page reads temperature, pressure, and altitude", async () => {

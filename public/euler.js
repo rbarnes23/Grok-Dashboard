@@ -47,7 +47,10 @@ export function eulerReading(signal) {
 }
 
 export function latestEuler(signals) {
-  for (const signal of signals || []) {
+  const rows = signals || [];
+  const attitude = rows.find((signal) => signal && !signal.sample && signal.sourceId === "euler" && signal.title === "Attitude");
+  if (attitude) return eulerReading(attitude);
+  for (const signal of rows) {
     const reading = eulerReading(signal);
     if (reading) return reading;
   }
