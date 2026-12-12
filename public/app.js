@@ -282,7 +282,7 @@ function renderFoot() {
       ingest,
       " Bots post JSON to ",
       el("code", {}, ["POST /api/ingest"]),
-      ". The title is the slot: the same title refreshes that row, and a new title keeps history. Camera polls use PI_CAMERAS_BASE_URL. A receiver can post here, or set RTK_STATUS_URL. Course over ground is at /cog and reads UDP when COG_UDP_PORT is set. Weather uses WEATHER_LAT and WEATHER_LON.",
+      ". The title is the slot: the same title refreshes that row, and a new title keeps history. Camera polls use PI_CAMERAS_BASE_URL. A receiver can post here, or set RTK_STATUS_URL. Course over ground is at /cog and reads UDP when COG_UDP_PORT is set. BNO055 orientation arrives on UDP 8086 and turns the attitude page. Motors still use the MQTT broker. Weather uses WEATHER_LAT and WEATHER_LON.",
     ]),
   );
 }

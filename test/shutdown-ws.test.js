@@ -12,6 +12,8 @@ process.env.POLL = "0";
 process.env.INGEST_TOKEN = "shutdown-ws";
 delete process.env.COG_UDP_PORT;
 delete process.env.COG_UDP_HOST;
+delete process.env.BNO_UDP_PORT;
+delete process.env.BNO_UDP_HOST;
 
 const { startServer } = await import("../src/server.js");
 

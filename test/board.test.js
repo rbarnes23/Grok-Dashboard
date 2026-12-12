@@ -16,6 +16,8 @@ process.env.POLL = "0";
 process.env.DATABASE_URL = "";
 delete process.env.COG_UDP_PORT;
 delete process.env.COG_UDP_HOST;
+delete process.env.BNO_UDP_PORT;
+delete process.env.BNO_UDP_HOST;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.COG_MAP_PROVIDER;
 
@@ -44,7 +46,7 @@ test("health and the first board are sample readings for the known bots", async 
   assert.equal(snapshot.mode, "sample");
   assert.equal(snapshot.ingestEnabled, true);
   const names = snapshot.sources.map((source) => source.name).sort();
-  assert.deepEqual(names, ["Alexa", "BMP280", "Euler", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
+  assert.deepEqual(names, ["Alexa", "BMP280", "BNO055", "Grok agents", "RTK GNSS", "VisionBot", "Weather"]);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "visionbot" && signal.sample), true);
   assert.equal(snapshot.signals.some((signal) => signal.sourceId === "weather"), false);
   assert.deepEqual(snapshot.views.map((view) => view.label), ["100.109.182.59:8080", "100.109.182.59:8081"]);
@@ -77,6 +79,8 @@ test("the Euler page turns with roll, pitch, and yaw", async () => {
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /euler-craft/);
+  assert.match(html, /Heading/);
+  assert.match(html, /Quaternion/);
   assert.match(html, /Roll/);
   const { latestEuler } = await import("../public/euler.js");
   const reading = latestEuler([

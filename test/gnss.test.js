@@ -20,6 +20,8 @@ process.env.POLL = "0";
 process.env.DATABASE_URL = "";
 delete process.env.COG_UDP_PORT;
 delete process.env.COG_UDP_HOST;
+delete process.env.BNO_UDP_PORT;
+delete process.env.BNO_UDP_HOST;
 delete process.env.GOOGLE_MAPS_API_KEY;
 delete process.env.COG_MAP_PROVIDER;
 

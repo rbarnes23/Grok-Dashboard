@@ -5,6 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeDb } from "./db.js";
+import { bnoUdpSettings, startBnoUdp } from "./bno055-udp.js";
 import { ingestGnssText, parseGnssPacket, publishGnssReading } from "./gnss.js";
 import { gnssUdpSettings, startGnssUdp } from "./gnss-udp.js";
 import { attachMotors } from "./motor-bridge.js";
@@ -268,18 +269,19 @@ function motorCount() {
   return count;
 }
 
-async function shutDown({ pollers, bridge, udp, server }) {
+async function shutDown({ pollers, bridge, udp, bno, server }) {
   await within(SHUTDOWN_MS, () => pollers.stop());
   const closed = new Promise((resolve) => server.close(resolve));
   await within(SHUTDOWN_MS, () => bridge.close());
   if (udp) await within(SHUTDOWN_MS, () => udp.stop());
+  if (bno) await within(SHUTDOWN_MS, () => bno.stop());
   await within(SHUTDOWN_MS, () => requestsSettled(SHUTDOWN_MS));
   server.closeAllConnections?.();
   await within(SHUTDOWN_MS, () => closed);
   await closeDb();
 }
 
-export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod, gnssUdp, poll } = {}) {
+export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod, gnssUdp, bnoUdp, poll } = {}) {
   await ensureCatalog();
   const pollers = startPollers(poll ? { poll } : {});
   const server = http.createServer((req, res) => {
@@ -313,6 +315,17 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
       throw error;
     }
   }
+  const bnoSettings = bnoUdpSettings({ bnoUdp });
+  let bno = null;
+  if (bnoSettings) {
+    bno = startBnoUdp(bnoSettings);
+    try {
+      bno.bound = await bno.ready;
+    } catch (error) {
+      await shutDown({ pollers, bridge, udp, bno, server });
+      throw error;
+    }
+  }
   const chosenPort = Number(port ?? process.env.PORT ?? 4173);
   const chosenHost = host || process.env.HOST || "0.0.0.0";
   try {
@@ -321,7 +334,7 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
       server.listen(chosenPort, chosenHost, resolve);
     });
   } catch (error) {
-    await shutDown({ pollers, bridge, udp, server });
+    await shutDown({ pollers, bridge, udp, bno, server });
     throw error;
   }
   const address = server.address();
@@ -330,8 +343,23 @@ export async function startServer({ port, host, mqttUrl, motors, reconnectPeriod
     port: typeof address === "object" && address ? address.port : chosenPort,
     host: chosenHost,
     gnssUdp: udp ? { host: udp.bound.address, port: udp.bound.port } : null,
-    stop: () => shutDown({ pollers, bridge, udp, server }),
+    bnoUdp: bno ? { host: bno.bound.address, port: bno.bound.port } : null,
+    stop: () => shutDown({ pollers, bridge, udp, bno, server }),
   };
+}
+
+function bnoListen() {
+  const raw = process.env.BNO_UDP_PORT;
+  const host = process.env.BNO_UDP_HOST?.trim() || "0.0.0.0";
+  if (raw === undefined) return { port: 8086, host };
+  const text = raw.trim();
+  if (!text) return false;
+  const port = Number(text);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error("BNO_UDP_PORT must be a UDP port from 1 to 65535");
+    process.exit(1);
+  }
+  return { port, host };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -342,10 +370,11 @@ if (isMain) {
     console.error("MQTT_PORT must be a TCP port");
     process.exit(1);
   }
-  startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}` })
+  startServer({ mqttUrl: `mqtt://${mqttHost}:${mqttPort}`, bnoUdp: bnoListen() })
     .then((running) => {
       console.error(`signal board listening on http://${running.host}:${running.port}`);
       if (running.gnssUdp) console.error(`gnss udp listening on ${running.gnssUdp.host}:${running.gnssUdp.port}`);
+      if (running.bnoUdp) console.error(`bno udp listening on ${running.bnoUdp.host}:${running.bnoUdp.port}`);
       let stopping = false;
       const shutdown = (signal) => {
         if (stopping) return;

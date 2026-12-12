@@ -52,9 +52,9 @@ export const CATALOG = [
   },
   {
     id: "euler",
-    name: "Euler",
+    name: "BNO055",
     kind: "bot",
-    summary: "Roll, pitch, and yaw for the attitude object.",
+    summary: "Heading, roll, pitch, and quaternion from BNO055 orientation packets.",
   },
 ];
 
@@ -107,7 +107,7 @@ const SAMPLES = [
     id: "sample-euler",
     source: "euler",
     title: "No attitude posted",
-    body: "Sample row. Roll, pitch, and yaw turn the object on the Euler page when a reading is posted.",
+    body: "Sample row. A BNO055 orientation packet on UDP replaces this with heading, roll, pitch, and calibration.",
     payload: { sample: true },
   },
 ];

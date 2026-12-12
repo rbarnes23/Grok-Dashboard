@@ -57,9 +57,38 @@ The board has a Motors frame across the top of the log. Three sliders move motor
 
 `MQTT_HOST` defaults to `209.133.208.58` and `MQTT_PORT` to `1883`. `MOTOR_COUNT` adds the same pair of topics for another motor. The same page is at `/motors`.
 
-## Euler
+## BNO055
 
-The log column has an Euler page. A small craft turns with roll, pitch, and yaw. Positive roll lowers the right side, positive pitch raises the nose, and positive yaw turns the nose to the right. The same page is at `/euler`.
+The log column has an attitude page. A small craft turns with the BNO055 heading, roll, and pitch. Positive roll lowers the right side, positive pitch raises the nose, and a positive heading turns the nose to the right. The same page is at `/euler`.
+
+The sensor sends binary UDP datagrams. `npm start` listens on UDP `8086`, the same port as the Python listener. `BNO_UDP_HOST` defaults to `0.0.0.0`. Set `BNO_UDP_PORT` to another port, or leave it empty to leave the socket closed. Motors still use the MQTT broker. This socket does not.
+
+Only one program can bind UDP 8086. Stop the Python listener before starting the board, or point `BNO_UDP_PORT` at a free port. The second bind fails.
+
+Each datagram is one little-endian record, the same layout as `struct "<4sBBBBBBHddddddddd"` (84 bytes):
+
+| Offset | Field | Type |
+| --- | --- | --- |
+| 0 | magic | 4 bytes, `BNO0` |
+| 4 | version | u8, `1` |
+| 5 | cal_sys, cal_gyro, cal_accel, cal_mag | four u8 values |
+| 9 | flags | u8 |
+| 10 | reserved | u16 |
+| 12 | heading, quat_w, quat_x, quat_y, quat_z, roll, pitch, timestamp, unused | nine float64 values |
+
+A short datagram, a wrong magic, or a version other than `1` is logged and ignored. Bytes after the first 84 are ignored. A NaN heading, roll, or pitch keeps the last finite value and the page marks that axis held. The quaternion and calibration are the values from the packet. The source address is stored with the reading.
+
+```bash
+BNO_UDP_PORT=8086 INGEST_TOKEN=choose-a-long-token npm start
+```
+
+Send one sample packet (heading 40°, roll 12.5°, pitch -4°):
+
+```bash
+node scripts/send-bno-sample.mjs 127.0.0.1:8086
+```
+
+A JSON post still updates the same attitude row:
 
 ```bash
 curl -s -X POST http://127.0.0.1:4173/api/ingest \
