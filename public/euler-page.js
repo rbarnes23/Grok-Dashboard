@@ -28,6 +28,7 @@ function signed(value) {
 function show(reading) {
   if (!reading) {
     wait.hidden = false;
+    wait.textContent = "Waiting for a BNO055 orientation packet.";
     craft.style.transform = "rotateZ(0deg) rotateX(0deg) rotateY(0deg)";
     headingEl.textContent = "—";
     rollEl.textContent = "—";
@@ -59,24 +60,23 @@ function show(reading) {
   }
 }
 
+const LOAD_MS = 2000;
 let loading = false;
-let again = false;
 
 async function load() {
-  if (loading) {
-    again = true;
-    return;
-  }
+  if (loading) return;
   loading = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOAD_MS);
   try {
-    do {
-      again = false;
-      const response = await fetch("/api/board", { cache: "no-store" });
-      if (!response.ok) throw new Error("board");
-      const board = await response.json();
-      show(latestEuler(board.signals));
-    } while (again);
+    const response = await fetch("/api/board", { cache: "no-store", signal: controller.signal });
+    if (!response.ok) throw new Error("board");
+    const board = await response.json();
+    show(latestEuler(board.signals));
+  } catch (error) {
+    if (error?.name !== "AbortError") throw error;
   } finally {
+    clearTimeout(timer);
     loading = false;
   }
 }
