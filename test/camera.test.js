@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveUpstream, rewriteBody, rewriteLocation, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
+const { resolveUpstream, rewriteBody, rewriteLocation, mjpegTarget, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
 const { PiCameraRelay, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
@@ -37,6 +37,16 @@ test('camera paths stay on the known Pi address', () => {
     resolveUpstream('/cam/c920/stream', '/cam/c920', C920).href,
     'http://100.109.182.59:8080/stream'
   );
+});
+
+test('C920 route is only a GET of the configured stream', () => {
+  const ok = mjpegTarget('GET', '/cam/c920/', C920);
+  assert.equal(ok.target.href, 'http://100.109.182.59:8080/');
+  assert.equal(mjpegTarget('HEAD', '/cam/c920', C920).target.href, 'http://100.109.182.59:8080/');
+  assert.equal(mjpegTarget('POST', '/cam/c920/', C920).status, 405);
+  assert.equal(mjpegTarget('GET', '/cam/c920/?action=stream', C920).status, 404);
+  assert.equal(mjpegTarget('GET', '/cam/c920/stream', C920).status, 404);
+  assert.equal(mjpegTarget('GET', '/cam/c920/../secret', C920).status, 404);
 });
 
 test('proxy rejects paths that escape the camera prefix', () => {

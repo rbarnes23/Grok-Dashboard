@@ -10,8 +10,7 @@ const geomagnetism = require('geomagnetism');
 const {
   DEFAULT_C920_UPSTREAM,
   piCamUpstreams,
-  proxyHttp,
-  proxyUpgrade,
+  proxyMjpeg,
 } = require('./camera-proxy');
 const { PiCameraRelay } = require('./pi-relay');
 
@@ -158,7 +157,7 @@ const C920_UPSTREAM = process.env.C920_UPSTREAM || DEFAULT_C920_UPSTREAM;
 const piRelay = new PiCameraRelay(PI_CAM_UPSTREAMS);
 
 app.use('/cam/c920', (req, res) => {
-  proxyHttp(req, res, { publicPrefix: '/cam/c920', upstreamBase: C920_UPSTREAM });
+  proxyMjpeg(req, res, C920_UPSTREAM);
 });
 app.use('/cam/picam', (req, res) => {
   const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
@@ -166,7 +165,7 @@ app.use('/cam/picam', (req, res) => {
     res.status(426).type('text/plain').send('Use WebSocket');
     return;
   }
-  proxyHttp(req, res, { publicPrefix: '/cam/picam', upstreamBase: PI_CAM_UPSTREAMS[0] });
+  res.status(404).type('text/plain').send('Not found');
 });
 
 const server = http.createServer(app);
@@ -188,14 +187,6 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
-    return;
-  }
-  if (pathname === '/cam/c920' || pathname.startsWith('/cam/c920/')) {
-    proxyUpgrade(req, socket, head, '/cam/c920', C920_UPSTREAM);
-    return;
-  }
-  if (pathname === '/cam/picam' || pathname.startsWith('/cam/picam/')) {
-    proxyUpgrade(req, socket, head, '/cam/picam', PI_CAM_UPSTREAMS[0]);
     return;
   }
   socket.destroy();
