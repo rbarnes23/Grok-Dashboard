@@ -2,8 +2,8 @@ const http = require('http');
 const https = require('https');
 
 const DEFAULT_PI_CAM_UPSTREAMS = [
-  'http://192.168.254.50:8889/picam/',
   'http://100.109.182.59:8889/picam/',
+  'http://192.168.254.50:8889/picam/',
 ];
 const DEFAULT_C920_UPSTREAM = 'http://100.109.182.59:8765/';
 

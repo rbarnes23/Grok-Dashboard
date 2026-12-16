@@ -40,7 +40,7 @@ Open http://localhost:3000. On the operator host, start with `PORT=3010 npm star
 
 The page does not embed the camera addresses. The dashboard server opens them and serves both pictures to the browser.
 
-- Pi camera WebRTC, tried in this order (`PI_CAM_UPSTREAM`, comma-separated to replace both): `http://192.168.254.50:8889/picam/` then `http://100.109.182.59:8889/picam/`. The server pulls the stream and sends H264 to the page at `/cam/picam/live`.
+- Pi camera WebRTC (`PI_CAM_UPSTREAM`, comma-separated to replace both). The server asks `http://100.109.182.59:8889/picam/` first, then `http://192.168.254.50:8889/picam/` if that reader does not answer. It pulls the one that sends video and plays H264 at `/cam/picam/live`.
 - Logitech C920 MJPEG (`C920_UPSTREAM`): `http://100.109.182.59:8765/`, fetched with GET at `/cam/c920/`. That route does not forward other methods, paths, or query strings.
 
 The machine running the dashboard (for the operator page, `PORT=3010`) must be able to open at least one Pi URL and the C920 URL. A browser that can only reach the dashboard host does not need a route to the Pi.

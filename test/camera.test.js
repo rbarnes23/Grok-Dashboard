@@ -3,20 +3,38 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { resolveUpstream, rewriteBody, rewriteLocation, mjpegTarget, proxyMjpeg, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
-const { PiCameraRelay, whepUrl, h264PayloadTypes } = require('../pi-relay');
+const { PiCameraRelay, readerAnswers, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
 const PI = 'http://100.109.182.59:8889/picam/';
 const C920 = 'http://100.109.182.59:8765/';
 
 test('defaults are the given camera URLs', () => {
   assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [
-    'http://192.168.254.50:8889/picam/',
     'http://100.109.182.59:8889/picam/',
+    'http://192.168.254.50:8889/picam/',
   ]);
   assert.equal(DEFAULT_C920_UPSTREAM, 'http://100.109.182.59:8765/');
-  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[0]), 'http://192.168.254.50:8889/picam/whep');
-  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[1]), 'http://100.109.182.59:8889/picam/whep');
-  assert.deepEqual(piCamUpstreams('http://192.168.254.50:8889/picam/, http://100.109.182.59:8889/picam/'), DEFAULT_PI_CAM_UPSTREAMS);
+  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[0]), 'http://100.109.182.59:8889/picam/whep');
+  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[1]), 'http://192.168.254.50:8889/picam/whep');
+  assert.deepEqual(
+    piCamUpstreams('http://100.109.182.59:8889/picam/, http://192.168.254.50:8889/picam/'),
+    DEFAULT_PI_CAM_UPSTREAMS
+  );
+});
+
+test('Pi reader probe accepts only a page that answers', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<html>picam</html>');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  try {
+    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/picam/`), true);
+    assert.equal(await readerAnswers('http://127.0.0.1:9/picam/'), false);
+  } finally {
+    server.close();
+  }
 });
 
 test('camera paths stay on the known Pi address', () => {

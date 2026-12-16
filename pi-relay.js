@@ -130,6 +130,15 @@ class PiCameraRelay {
       const last = i === this.pageUrls.length - 1;
       this.pageUrl = pageUrl;
       this.whep = whep;
+      const probe = new AbortController();
+      this.connectAbort = probe;
+      const answers = await readerAnswers(pageUrl, probe.signal);
+      if (this.connectAbort === probe) this.connectAbort = null;
+      if (epoch !== this.epoch) throw new RelayStopped();
+      if (!answers) {
+        console.error(`Pi camera ${pageUrl} did not answer`);
+        continue;
+      }
       console.log(`Pi camera relay connecting to ${whep}`);
       try {
         await this.openPeer(whep, last ? 12000 : 5000, epoch);
@@ -433,8 +442,18 @@ function deferred() {
   return { promise, resolve };
 }
 
+function readerAnswers(pageUrl, signal) {
+  return fetch(pageUrl, { method: 'GET', signal: abortAfter(signal, 1500), redirect: 'manual' })
+    .then((response) => {
+      if (response.body && typeof response.body.cancel === 'function') {
+        response.body.cancel().catch(() => {});
+      }
+      return response.status >= 200 && response.status < 400;
+    })
+    .catch(() => false);
+}
+
 function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
-  if (pc.connectionState === 'connected') return Promise.resolve();
   return new Promise((resolve, reject) => {
     let sub;
     let settled = false;
@@ -449,14 +468,14 @@ function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
     const timer = setTimeout(() => finish(new Error('Pi camera WebRTC timed out')), mediaTimeoutMs);
     if (firstPacket) firstPacket.then(() => finish());
     sub = pc.connectionStateChange.subscribe((state) => {
-      if (state === 'connected') finish();
-      else if (state === 'failed' || state === 'closed') finish(new Error('Pi camera WebRTC failed'));
+      if (state === 'failed' || state === 'closed') finish(new Error('Pi camera WebRTC failed'));
     });
   });
 }
 
 module.exports = {
   PiCameraRelay,
+  readerAnswers,
   whepUrl,
   h264PayloadTypes,
 };
