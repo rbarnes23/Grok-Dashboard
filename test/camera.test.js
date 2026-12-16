@@ -1,18 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveUpstream, rewriteBody, rewriteLocation, mjpegTarget, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
+const http = require('node:http');
+const { resolveUpstream, rewriteBody, rewriteLocation, mjpegTarget, proxyMjpeg, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
 const { PiCameraRelay, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
 const PI = 'http://100.109.182.59:8889/picam/';
-const C920 = 'http://100.109.182.59:8080/';
+const C920 = 'http://100.109.182.59:8765/';
 
 test('defaults are the given camera URLs', () => {
   assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [
     'http://192.168.254.50:8889/picam/',
     'http://100.109.182.59:8889/picam/',
   ]);
-  assert.equal(DEFAULT_C920_UPSTREAM, 'http://100.109.182.59:8080/');
+  assert.equal(DEFAULT_C920_UPSTREAM, 'http://100.109.182.59:8765/');
   assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[0]), 'http://192.168.254.50:8889/picam/whep');
   assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[1]), 'http://100.109.182.59:8889/picam/whep');
   assert.deepEqual(piCamUpstreams('http://192.168.254.50:8889/picam/, http://100.109.182.59:8889/picam/'), DEFAULT_PI_CAM_UPSTREAMS);
@@ -27,22 +28,22 @@ test('camera paths stay on the known Pi address', () => {
   );
   assert.equal(
     resolveUpstream('/cam/c920/', '/cam/c920', C920).href,
-    'http://100.109.182.59:8080/'
+    'http://100.109.182.59:8765/'
   );
   assert.equal(
     resolveUpstream('/cam/c920/?action=stream', '/cam/c920', C920).href,
-    'http://100.109.182.59:8080/?action=stream'
+    'http://100.109.182.59:8765/?action=stream'
   );
   assert.equal(
     resolveUpstream('/cam/c920/stream', '/cam/c920', C920).href,
-    'http://100.109.182.59:8080/stream'
+    'http://100.109.182.59:8765/stream'
   );
 });
 
 test('C920 route is only a GET of the configured stream', () => {
   const ok = mjpegTarget('GET', '/cam/c920/', C920);
-  assert.equal(ok.target.href, 'http://100.109.182.59:8080/');
-  assert.equal(mjpegTarget('HEAD', '/cam/c920', C920).target.href, 'http://100.109.182.59:8080/');
+  assert.equal(ok.target.href, 'http://100.109.182.59:8765/');
+  assert.equal(mjpegTarget('HEAD', '/cam/c920', C920).target.href, 'http://100.109.182.59:8765/');
   assert.equal(mjpegTarget('POST', '/cam/c920/', C920).status, 405);
   assert.equal(mjpegTarget('GET', '/cam/c920/?action=stream', C920).status, 404);
   assert.equal(mjpegTarget('GET', '/cam/c920/stream', C920).status, 404);
@@ -56,13 +57,13 @@ test('proxy rejects paths that escape the camera prefix', () => {
 });
 
 test('rewritten camera HTML does not contain the Tailscale address', () => {
-  const html = '<img src="/?action=stream"><img src="http://100.109.182.59:8080/stream">';
+  const html = '<img src="/?action=stream"><img src="http://100.109.182.59:8765/stream">';
   const out = rewriteBody(html, C920, '/cam/c920');
   assert.equal(out.includes('100.109.182.59'), false);
   assert.match(out, /src="\/cam\/c920\/\?action=stream"/);
   assert.match(out, /src="\/cam\/c920\/stream"/);
   assert.equal(
-    rewriteLocation('http://100.109.182.59:8080/stream.html', C920, '/cam/c920'),
+    rewriteLocation('http://100.109.182.59:8765/stream.html', C920, '/cam/c920'),
     '/cam/c920/stream.html'
   );
 });
@@ -122,6 +123,79 @@ test('stopping a relay clears the previous picture and does not stay ready', asy
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(relay.ready, false);
   await new Promise((resolve) => relay.wss.close(resolve));
+});
+
+test('a finished relay start is not reused', async () => {
+  const relay = new PiCameraRelay('http://127.0.0.1:9/picam/');
+  relay.clients.add({ readyState: 1, gotKey: false, send() {} });
+  const first = relay.ensureStarted();
+  await assert.rejects(first);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(relay.starting, null);
+  const second = relay.ensureStarted();
+  assert.notStrictEqual(second, first);
+  await assert.rejects(second);
+  relay.stop();
+  await new Promise((resolve) => relay.wss.close(resolve));
+});
+
+function listen(server) {
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
+}
+
+test('a reset C920 stream does not crash the proxy', async () => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=frame' });
+    res.write('--frame\r\n');
+    res.destroy(new Error('reset'));
+  });
+  const upPort = await listen(upstream);
+  const dashboard = http.createServer((req, res) => proxyMjpeg(req, res, `http://127.0.0.1:${upPort}/`));
+  const dashPort = await listen(dashboard);
+  let status;
+  try {
+    status = await new Promise((resolve) => {
+      const req = http.get(`http://127.0.0.1:${dashPort}/cam/c920/`, (res) => {
+        res.on('data', () => {});
+        res.on('error', () => resolve(res.statusCode));
+        res.on('end', () => resolve(res.statusCode));
+        res.on('close', () => resolve(res.statusCode));
+      });
+      req.on('error', () => resolve('closed'));
+    });
+  } finally {
+    upstream.close();
+    dashboard.close();
+  }
+  assert.ok(status === 200 || status === 502 || status === 'closed', `unexpected status ${status}`);
+});
+
+test('closing the viewer closes the C920 upstream', async () => {
+  let upstreamClosed = false;
+  const upstream = http.createServer((req, res) => {
+    req.on('close', () => { upstreamClosed = true; });
+    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=frame' });
+    res.write('--frame\r\n');
+  });
+  const upPort = await listen(upstream);
+  const dashboard = http.createServer((req, res) => proxyMjpeg(req, res, `http://127.0.0.1:${upPort}/`));
+  const dashPort = await listen(dashboard);
+  await new Promise((resolve) => {
+    const req = http.get(`http://127.0.0.1:${dashPort}/cam/c920/`, (res) => {
+      res.on('data', () => {
+        req.destroy();
+        resolve();
+      });
+    });
+    req.on('error', () => resolve());
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } finally {
+    upstream.close();
+    dashboard.close();
+  }
+  assert.equal(upstreamClosed, true);
 });
 
 test('a failed peer is restarted instead of staying ready', async () => {

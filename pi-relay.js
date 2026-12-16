@@ -106,9 +106,11 @@ class PiCameraRelay {
     if (this.pc && !this.peerAlive()) this.resetPeer();
     if (!this.starting) {
       const run = this.start();
-      this.starting = run.finally(() => {
-        if (this.starting === run) this.starting = null;
+      let tracked;
+      tracked = run.finally(() => {
+        if (this.starting === tracked) this.starting = null;
       });
+      this.starting = tracked;
     }
     return this.starting;
   }
@@ -176,7 +178,7 @@ class PiCameraRelay {
         if (epoch !== this.epoch || this.pc !== pc) return;
         this.onTrack(event);
       };
-      await this.negotiate(pc, whep, mediaTimeoutMs, abort.signal);
+      await this.negotiate(pc, whep, mediaTimeoutMs, abort.signal, epoch);
       if (epoch !== this.epoch || this.pc !== pc) throw new RelayStopped();
     } catch (err) {
       this.abandon(pc, abort);
@@ -192,7 +194,7 @@ class PiCameraRelay {
     try { pc.close(); } catch { /* already closed */ }
   }
 
-  async negotiate(pc, whep, mediaTimeoutMs, stopSignal) {
+  async negotiate(pc, whep, mediaTimeoutMs, stopSignal, epoch) {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -208,11 +210,16 @@ class PiCameraRelay {
       signal: abortAfter(stopSignal, 4000),
     });
     const answer = await response.text();
+    const location = response.headers.get('location');
+    const sessionUrl = location ? new URL(location, whep).href : null;
+    if (epoch !== this.epoch || this.pc !== pc) {
+      if (sessionUrl) fetch(sessionUrl, { method: 'DELETE' }).catch(() => {});
+      throw new RelayStopped();
+    }
     if (response.status !== 200 && response.status !== 201) {
       throw new Error(`Pi camera WebRTC failed (${response.status})`);
     }
-    const location = response.headers.get('location');
-    if (location) this.sessionUrl = new URL(location, whep).href;
+    if (sessionUrl) this.sessionUrl = sessionUrl;
 
     this.payloadTypes = h264PayloadTypes(answer);
     if (this.payloadTypes.size === 0) {
