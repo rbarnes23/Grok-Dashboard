@@ -1,0 +1,7 @@
+# Example waypoints file
+# Format: lat,lon  or  lat,lon,label
+# Lines starting with # are comments
+28.25951350,-82.28451000,Start
+28.26010000,-82.28500000,Turn 1
+28.26120000,-82.28650000,Waypoint 3
+28.26200000,-82.28800000,End

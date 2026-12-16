@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="robot-dashboard">
+  <wpt lat="28.2594585" lon="-82.2846445">
+    <name>Start</name>
+  </wpt>
+  <wpt lat="28.2594859" lon="-82.2848746">
+    <name>WP 2</name>
+  </wpt>
+  <wpt lat="28.2595481" lon="-82.2847035">
+    <name>WP 3</name>
+  </wpt>
+  <wpt lat="28.2594513" lon="-82.2846479">
+    <name>End</name>
+  </wpt>
+</gpx>
