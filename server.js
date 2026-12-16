@@ -8,8 +8,8 @@ const cors = require('cors');
 const fs = require('fs');
 const geomagnetism = require('geomagnetism');
 const {
-  DEFAULT_PI_CAM_UPSTREAM,
   DEFAULT_C920_UPSTREAM,
+  piCamUpstreams,
   proxyHttp,
   proxyUpgrade,
 } = require('./camera-proxy');
@@ -153,9 +153,9 @@ app.get('/api/waypoints/:filename', (req, res) => {
   }
 });
 
-const PI_CAM_UPSTREAM = process.env.PI_CAM_UPSTREAM || DEFAULT_PI_CAM_UPSTREAM;
+const PI_CAM_UPSTREAMS = piCamUpstreams();
 const C920_UPSTREAM = process.env.C920_UPSTREAM || DEFAULT_C920_UPSTREAM;
-const piRelay = new PiCameraRelay(PI_CAM_UPSTREAM);
+const piRelay = new PiCameraRelay(PI_CAM_UPSTREAMS);
 
 app.use('/cam/c920', (req, res) => {
   proxyHttp(req, res, { publicPrefix: '/cam/c920', upstreamBase: C920_UPSTREAM });
@@ -166,7 +166,7 @@ app.use('/cam/picam', (req, res) => {
     res.status(426).type('text/plain').send('Use WebSocket');
     return;
   }
-  proxyHttp(req, res, { publicPrefix: '/cam/picam', upstreamBase: PI_CAM_UPSTREAM });
+  proxyHttp(req, res, { publicPrefix: '/cam/picam', upstreamBase: PI_CAM_UPSTREAMS[0] });
 });
 
 const server = http.createServer(app);
@@ -195,7 +195,7 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   if (pathname === '/cam/picam' || pathname.startsWith('/cam/picam/')) {
-    proxyUpgrade(req, socket, head, '/cam/picam', PI_CAM_UPSTREAM);
+    proxyUpgrade(req, socket, head, '/cam/picam', PI_CAM_UPSTREAMS[0]);
     return;
   }
   socket.destroy();
@@ -458,6 +458,6 @@ server.on('error', (err) => {
 
 server.listen(HTTP_PORT, () => {
   console.log(`Dashboard server running at http://localhost:${HTTP_PORT}`);
-  console.log(`Pi camera upstream ${PI_CAM_UPSTREAM} relayed at /cam/picam/live`);
+  console.log(`Pi camera upstreams ${PI_CAM_UPSTREAMS.join(', ')} relayed at /cam/picam/live`);
   console.log(`C920 upstream ${C920_UPSTREAM} proxied at /cam/c920/`);
 });

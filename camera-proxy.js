@@ -1,8 +1,18 @@
 const http = require('http');
 const https = require('https');
 
-const DEFAULT_PI_CAM_UPSTREAM = 'http://100.109.182.59:8889/picam/';
+const DEFAULT_PI_CAM_UPSTREAMS = [
+  'http://192.168.254.50:8889/picam/',
+  'http://100.109.182.59:8889/picam/',
+];
 const DEFAULT_C920_UPSTREAM = 'http://100.109.182.59:8080/';
+
+function piCamUpstreams(envValue = process.env.PI_CAM_UPSTREAM) {
+  if (envValue && envValue.trim()) {
+    return envValue.split(',').map((part) => part.trim()).filter(Boolean);
+  }
+  return DEFAULT_PI_CAM_UPSTREAMS.slice();
+}
 
 const HOP_BY_HOP = new Set([
   'connection',
@@ -271,8 +281,9 @@ function proxyUpgrade(req, socket, head, publicPrefix, upstreamBase) {
 }
 
 module.exports = {
-  DEFAULT_PI_CAM_UPSTREAM,
+  DEFAULT_PI_CAM_UPSTREAMS,
   DEFAULT_C920_UPSTREAM,
+  piCamUpstreams,
   resolveUpstream,
   rewriteBody,
   rewriteLocation,

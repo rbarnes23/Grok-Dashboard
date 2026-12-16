@@ -1,18 +1,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolveUpstream, rewriteBody, rewriteLocation } = require('../camera-proxy');
+const { resolveUpstream, rewriteBody, rewriteLocation, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
 const { H264Depacketizer, annexB } = require('../h264-depacketizer');
 const { whepUrl, h264PayloadTypes } = require('../pi-relay');
 
 const PI = 'http://100.109.182.59:8889/picam/';
 const C920 = 'http://100.109.182.59:8080/';
 
+test('defaults are the given camera URLs', () => {
+  assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [
+    'http://192.168.254.50:8889/picam/',
+    'http://100.109.182.59:8889/picam/',
+  ]);
+  assert.equal(DEFAULT_C920_UPSTREAM, 'http://100.109.182.59:8080/');
+  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[0]), 'http://192.168.254.50:8889/picam/whep');
+  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[1]), 'http://100.109.182.59:8889/picam/whep');
+  assert.deepEqual(piCamUpstreams('http://192.168.254.50:8889/picam/, http://100.109.182.59:8889/picam/'), DEFAULT_PI_CAM_UPSTREAMS);
+});
+
 test('camera paths stay on the known Pi address', () => {
   assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
-  assert.equal(whepUrl('http://100.109.182.59:8889/picam'), 'http://100.109.182.59:8889/picam/whep');
+  assert.equal(whepUrl('http://192.168.254.50:8889/picam/'), 'http://192.168.254.50:8889/picam/whep');
   assert.equal(
     resolveUpstream('/cam/picam/whep', '/cam/picam', PI).href,
     'http://100.109.182.59:8889/picam/whep'
+  );
+  assert.equal(
+    resolveUpstream('/cam/c920/', '/cam/c920', C920).href,
+    'http://100.109.182.59:8080/'
   );
   assert.equal(
     resolveUpstream('/cam/c920/?action=stream', '/cam/c920', C920).href,

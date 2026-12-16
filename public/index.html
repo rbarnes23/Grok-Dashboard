@@ -222,7 +222,7 @@
   </style>
 </head>
 <body>
-  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-relay)</span></h1>
+  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-urls)</span></h1>
   <div class="grid" id="dashboard-grid">
     <!-- Map + RTK details combined -->
     <div class="card map-card" data-panel="map">
@@ -382,7 +382,7 @@
           <button data-action="share" title="Open on another device">↗</button>
         </span>
       </h2>
-      <iframe id="video-c920" src="about:blank" style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;"></iframe>
+      <img id="video-c920" alt="" style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;object-fit:contain;">
       <div class="raw" id="c920-info">Stopped</div>
     </div>
   </div>
@@ -812,21 +812,31 @@
     }
 
     function startC920() {
-      const frame = document.getElementById('video-c920');
+      const img = document.getElementById('video-c920');
       const info = document.getElementById('c920-info');
-      if (!frame) return;
+      if (!img) return;
       c920On = true;
-      frame.src = C920_URL;
       info.textContent = 'Loading…';
       setCamStatus('c920-status', true);
-      frame.onload = () => { if (c920On && info) info.textContent = 'Live'; };
+      img.onload = () => { if (c920On && info) info.textContent = 'Live'; };
+      img.onerror = () => {
+        if (!c920On) return;
+        info.textContent = 'C920 unreachable';
+        setCamStatus('c920-status', false);
+      };
+      img.src = '';
+      img.src = C920_URL;
     }
 
     function stopC920() {
       c920On = false;
-      const frame = document.getElementById('video-c920');
+      const img = document.getElementById('video-c920');
       const info = document.getElementById('c920-info');
-      if (frame) frame.src = 'about:blank';
+      if (img) {
+        img.onload = null;
+        img.onerror = null;
+        img.removeAttribute('src');
+      }
       if (info) info.textContent = 'Stopped';
       setCamStatus('c920-status', false);
     }

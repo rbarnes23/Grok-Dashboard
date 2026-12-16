@@ -38,12 +38,12 @@ Open http://localhost:3000. On the operator host, start with `PORT=3010 npm star
 
 ## Cameras
 
-The Pi camera and the Logitech C920 are reached on the Pi at Tailscale address `100.109.182.59`. The page does not embed that address. The dashboard server proxies the C920 and pulls the Pi camera, then serves both to the browser.
+The page does not embed the camera addresses. The dashboard server opens them and serves both pictures to the browser.
 
-- Pi camera: `http://100.109.182.59:8889/picam/` (`PI_CAM_UPSTREAM`). This is the MediaMTX WebRTC reader. The server opens that stream and sends H264 to the page at `/cam/picam/live`.
-- Logitech C920: `http://100.109.182.59:8080/` (`C920_UPSTREAM`), proxied at `/cam/c920/`.
+- Pi camera WebRTC, tried in this order (`PI_CAM_UPSTREAM`, comma-separated to replace both): `http://192.168.254.50:8889/picam/` then `http://100.109.182.59:8889/picam/`. The server pulls the stream and sends H264 to the page at `/cam/picam/live`.
+- Logitech C920 MJPEG (`C920_UPSTREAM`): `http://100.109.182.59:8080/`, proxied at `/cam/c920/`.
 
-The machine running the dashboard (for the operator page, `PORT=3010`) must be able to open those URLs itself. A browser that can only reach the dashboard host does not need a route to the Pi.
+The machine running the dashboard (for the operator page, `PORT=3010`) must be able to open at least one Pi URL and the C920 URL. A browser that can only reach the dashboard host does not need a route to the Pi.
 
 ## Notes
 
