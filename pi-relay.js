@@ -52,6 +52,9 @@ class PiCameraRelay {
     this.payloadTypes = new Set();
     this.pliTimer = null;
     this.rtpUnsub = null;
+    this.stateUnsub = null;
+    this.connectAbort = null;
+    this.epoch = 0;
   }
 
   handleUpgrade(req, socket, head) {
@@ -71,10 +74,21 @@ class PiCameraRelay {
       ws.gotKey = true;
       this.sendText(ws, { type: 'live' });
     }
-    this.ensureStarted().catch((err) => {
-      console.error(`Pi camera relay failed: ${err.message}`);
-      this.sendText(ws, { type: 'error', message: publicError(err) });
-    });
+    const follow = () => {
+      this.ensureStarted().then(() => {
+        if (!this.clients.has(ws) || this.ready) return;
+        follow();
+      }).catch((err) => {
+        if (!this.clients.has(ws)) return;
+        if (err && err.code === 'stopped') {
+          if (this.clients.has(ws)) follow();
+          return;
+        }
+        console.error(`Pi camera relay failed: ${err.message}`);
+        this.sendText(ws, { type: 'error', message: publicError(err) });
+      });
+    };
+    follow();
   }
 
   removeClient(ws) {
@@ -88,18 +102,27 @@ class PiCameraRelay {
   }
 
   ensureStarted() {
-    if (this.ready) return Promise.resolve();
+    if (this.ready && this.peerAlive()) return Promise.resolve();
+    if (this.pc && !this.peerAlive()) this.resetPeer();
     if (!this.starting) {
-      this.starting = this.start().finally(() => {
-        this.starting = null;
+      const run = this.start();
+      this.starting = run.finally(() => {
+        if (this.starting === run) this.starting = null;
       });
     }
     return this.starting;
   }
 
+  peerAlive() {
+    const state = this.pc && this.pc.connectionState;
+    return state === 'connected' || state === 'connecting' || state === 'new';
+  }
+
   async start() {
+    const epoch = this.epoch;
     let lastErr;
     for (let i = 0; i < this.pageUrls.length; i++) {
+      if (!this.stillCurrent(epoch)) throw new RelayStopped();
       const pageUrl = this.pageUrls[i];
       const whep = whepUrl(pageUrl);
       const last = i === this.pageUrls.length - 1;
@@ -107,33 +130,69 @@ class PiCameraRelay {
       this.whep = whep;
       console.log(`Pi camera relay connecting to ${whep}`);
       try {
-        await this.openPeer(whep, last ? 12000 : 5000);
+        await this.openPeer(whep, last ? 12000 : 5000, epoch);
+        if (epoch !== this.epoch) throw new RelayStopped();
+        if (this.clients.size === 0) {
+          this.resetPeer();
+          throw new RelayStopped();
+        }
         this.ready = true;
+        this.watchPeer(this.pc, epoch);
         console.log(`Pi camera relay using ${pageUrl}`);
         return;
       } catch (err) {
-        lastErr = err;
-        console.error(`Pi camera ${pageUrl} failed: ${err.message}`);
-        this.resetPeer();
+        if (epoch !== this.epoch) throw new RelayStopped();
+        if (!(err && err.code === 'stopped')) {
+          lastErr = err;
+          console.error(`Pi camera ${pageUrl} failed: ${err.message}`);
+        }
+        if (this.epoch === epoch) this.resetPeer();
+        if (err && err.code === 'stopped') throw err;
       }
     }
+    if (!this.stillCurrent(epoch)) throw new RelayStopped();
     throw lastErr || new Error('Pi camera unreachable');
   }
 
-  async openPeer(whep, mediaTimeoutMs) {
+  stillCurrent(epoch) {
+    return epoch === this.epoch && this.clients.size > 0;
+  }
+
+  async openPeer(whep, mediaTimeoutMs, epoch) {
+    if (epoch !== this.epoch) throw new RelayStopped();
     const pc = new RTCPeerConnection({
       iceServers: [],
       iceUseDefaultStunServer: false,
       codecs: { video: h264Codecs() },
     });
-    this.pc = pc;
-    this.mediaArrived = deferred();
-    pc.addTransceiver('video', { direction: 'recvonly' });
-    pc.ontrack = (event) => this.onTrack(event);
-    await this.negotiate(pc, whep, mediaTimeoutMs);
+    const abort = new AbortController();
+    try {
+      if (epoch !== this.epoch) throw new RelayStopped();
+      this.pc = pc;
+      this.connectAbort = abort;
+      this.mediaArrived = deferred();
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.ontrack = (event) => {
+        if (epoch !== this.epoch || this.pc !== pc) return;
+        this.onTrack(event);
+      };
+      await this.negotiate(pc, whep, mediaTimeoutMs, abort.signal);
+      if (epoch !== this.epoch || this.pc !== pc) throw new RelayStopped();
+    } catch (err) {
+      this.abandon(pc, abort);
+      if (epoch !== this.epoch) throw new RelayStopped();
+      throw err;
+    }
   }
 
-  async negotiate(pc, whep, mediaTimeoutMs) {
+  abandon(pc, abort) {
+    if (this.connectAbort === abort) this.connectAbort = null;
+    try { abort.abort(); } catch { /* already aborted */ }
+    if (this.pc === pc) this.pc = null;
+    try { pc.close(); } catch { /* already closed */ }
+  }
+
+  async negotiate(pc, whep, mediaTimeoutMs, stopSignal) {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
@@ -146,7 +205,7 @@ class PiCameraRelay {
       method: 'POST',
       headers: { 'Content-Type': 'application/sdp' },
       body: local,
-      signal: AbortSignal.timeout(4000),
+      signal: abortAfter(stopSignal, 4000),
     });
     const answer = await response.text();
     if (response.status !== 200 && response.status !== 201) {
@@ -182,6 +241,38 @@ class PiCameraRelay {
       }
     });
     this.rtpUnsub = () => sub.unSubscribe();
+  }
+
+  watchPeer(pc, epoch) {
+    if (!pc || !pc.connectionStateChange) return;
+    let sub;
+    const unsub = () => {
+      try { if (sub) sub.unSubscribe(); } catch { /* already gone */ }
+    };
+    sub = pc.connectionStateChange.subscribe((state) => {
+      if (state !== 'failed' && state !== 'disconnected' && state !== 'closed') return;
+      unsub();
+      if (this.stateUnsub === unsub) this.stateUnsub = null;
+      this.onPeerLost(epoch);
+    });
+    this.stateUnsub = unsub;
+  }
+
+  onPeerLost(epoch) {
+    if (epoch !== this.epoch) return;
+    if (this.clients.size === 0) {
+      this.stop();
+      return;
+    }
+    console.error('Pi camera WebRTC dropped, reconnecting');
+    this.resetPeer();
+    this.ensureStarted().catch((err) => {
+      if (!err || err.code === 'stopped') return;
+      console.error(`Pi camera relay failed: ${err.message}`);
+      for (const ws of this.clients) {
+        this.sendText(ws, { type: 'error', message: publicError(err) });
+      }
+    });
   }
 
   onRtp(rtp) {
@@ -246,9 +337,17 @@ class PiCameraRelay {
   resetPeer() {
     clearInterval(this.pliTimer);
     this.pliTimer = null;
+    if (this.stateUnsub) {
+      this.stateUnsub();
+      this.stateUnsub = null;
+    }
     if (this.rtpUnsub) {
       this.rtpUnsub();
       this.rtpUnsub = null;
+    }
+    if (this.connectAbort) {
+      try { this.connectAbort.abort(); } catch { /* already aborted */ }
+      this.connectAbort = null;
     }
     const pc = this.pc;
     this.pc = null;
@@ -260,6 +359,7 @@ class PiCameraRelay {
     this.reorder = new RtpReorder();
     this.currentNals = [];
     this.currentTs = null;
+    this.forgetPicture();
     if (pc) {
       try { pc.close(); } catch { /* already closed */ }
     }
@@ -268,9 +368,31 @@ class PiCameraRelay {
     }
   }
 
+  forgetPicture() {
+    const hadPicture = this.lastKeyframe != null;
+    this.sps = null;
+    this.pps = null;
+    this.lastKeyframe = null;
+    for (const ws of this.clients) {
+      ws.gotKey = false;
+      if (hadPicture) this.sendText(ws, { type: 'reset' });
+    }
+  }
+
   stop() {
+    this.epoch += 1;
+    this.starting = null;
+    clearTimeout(this.stopTimer);
+    this.stopTimer = null;
     this.resetPeer();
     console.log('Pi camera relay stopped');
+  }
+}
+
+class RelayStopped extends Error {
+  constructor() {
+    super('Pi camera relay stopped');
+    this.code = 'stopped';
   }
 }
 
@@ -278,6 +400,22 @@ function publicError(err) {
   const message = err && err.message ? err.message : 'Pi camera unreachable';
   if (message.startsWith('Pi camera')) return message;
   return 'Pi camera unreachable';
+}
+
+function abortAfter(signal, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  if (typeof timer.unref === 'function') timer.unref();
+  const onAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) ctrl.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  ctrl.signal.addEventListener('abort', () => {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }, { once: true });
+  return ctrl.signal;
 }
 
 function deferred() {

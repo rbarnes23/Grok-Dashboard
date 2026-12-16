@@ -65,16 +65,28 @@ class RtpReorder {
 
   push(seq, packet) {
     if (this.next === null) this.next = seq;
+    const ahead = (seq - this.next) & 0xffff;
+    // Drops duplicates and packets already delivered. Keeping them would fill the
+    // buffer until every later packet was forced through the gap skip.
+    if (ahead > 0x8000) return [];
     this.buffer.set(seq, packet);
     const out = [];
     this.drain(out);
-    if (this.buffer.size > this.limit) {
+    while (this.buffer.size > this.limit) {
       let skip = null;
+      let skipDist = 0x10000;
       for (const key of this.buffer.keys()) {
-        if (skip === null || ((key - this.next) & 0xffff) < ((skip - this.next) & 0xffff)) {
+        const dist = (key - this.next) & 0xffff;
+        if (dist === 0 || dist > 0x8000) {
+          this.buffer.delete(key);
+          continue;
+        }
+        if (dist < skipDist) {
           skip = key;
+          skipDist = dist;
         }
       }
+      if (skip === null) break;
       this.next = skip;
       this.drain(out);
     }

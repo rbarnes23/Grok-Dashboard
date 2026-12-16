@@ -222,7 +222,7 @@
   </style>
 </head>
 <body>
-  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-urls)</span></h1>
+  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-relay2)</span></h1>
   <div class="grid" id="dashboard-grid">
     <!-- Map + RTK details combined -->
     <div class="card map-card" data-panel="map">
@@ -749,6 +749,24 @@
       }
     }
 
+    function openPiMuxer(video) {
+      if (piMuxer) {
+        try { piMuxer.destroy(); } catch (e) { /* player already gone */ }
+        piMuxer = null;
+      }
+      try { video.pause(); } catch (e) { /* element reset */ }
+      video.removeAttribute('src');
+      video.load();
+      piMuxer = new JMuxer({
+        node: video,
+        mode: 'video',
+        flushingTime: 0,
+        fps: 30,
+        clearBuffer: true,
+        maxDelay: 500,
+      });
+    }
+
     function startPi() {
       stopPiPlayback();
       const video = document.getElementById('video-pi');
@@ -761,14 +779,7 @@
         setCamStatus('pi-cam-status', false);
         return;
       }
-      piMuxer = new JMuxer({
-        node: video,
-        mode: 'video',
-        flushingTime: 0,
-        fps: 30,
-        clearBuffer: true,
-        maxDelay: 500,
-      });
+      openPiMuxer(video);
       const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
       piSocket = new WebSocket(proto + location.host + '/cam/picam/live');
       piSocket.binaryType = 'arraybuffer';
@@ -779,6 +790,9 @@
           if (msg.type === 'error') {
             info.textContent = msg.message || 'Pi camera error';
             setCamStatus('pi-cam-status', false);
+          } else if (msg.type === 'reset') {
+            openPiMuxer(video);
+            info.textContent = 'Reconnecting…';
           } else if (msg.type === 'live') {
             info.textContent = 'Live';
           }
