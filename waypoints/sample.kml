@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark>
+      <name>Start</name>
+      <Point>
+        <coordinates>-82.2846445,28.2594585,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>WP 2</name>
+      <Point>
+        <coordinates>-82.2848746,28.2594859,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>WP 3</name>
+      <Point>
+        <coordinates>-82.2847035,28.2595481,0</coordinates>
+      </Point>
+    </Placemark>
+    <Placemark>
+      <name>End</name>
+      <Point>
+        <coordinates>-82.2846479,28.2594513,0</coordinates>
+      </Point>
+    </Placemark>
+  </Document>
+</kml>

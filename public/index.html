@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Robot Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --success: #4ade80;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+    h1 { text-align: center; margin-bottom: 1.5rem; font-weight: 600; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.25rem;
+      max-width: 1600px;
+      margin: 0 auto;
+    }
+    @media (min-width: 1100px) {
+      .grid {
+        grid-template-columns: 1fr 1fr;
+      }
+      .card[data-panel="motors"] {
+        grid-column: 1 / -1;
+      }
+    }
+    .panel-controls {
+      float: right;
+      display: flex;
+      gap: 0.4rem;
+    }
+    .panel-controls button {
+      background: #334155;
+      color: var(--text);
+      border: none;
+      border-radius: 6px;
+      padding: 0.2rem 0.5rem;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    .panel-controls button:hover { background: #475569; }
+    .card.fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      margin: 0;
+      border-radius: 0;
+      max-width: none;
+      overflow: auto;
+      background: var(--bg);
+    }
+    .card.fullscreen .panel-controls .fs-btn::after { content: " ✕"; }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+      background: var(--card);
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+      overflow: hidden;
+    }
+    .pair > .card {
+      background: transparent;
+      box-shadow: none;
+      border-radius: 0;
+    }
+    .details-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.25rem 1rem;
+      font-size: 0.9rem;
+    }
+    .details-grid .data-row {
+      padding: 0.2rem 0;
+      border-bottom: 1px solid #1e293b;
+    }
+    .card[draggable="true"] {
+      cursor: grab;
+    }
+    .card[draggable="true"]:active {
+      cursor: grabbing;
+    }
+    .card.dragging {
+      opacity: 0.5;
+    }
+    .pair { display: none; } /* no longer used */
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 1rem;
+      color: var(--accent);
+      border-bottom: 1px solid #334155;
+      padding-bottom: 0.5rem;
+    }
+    .data-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.4rem 0;
+      border-bottom: 1px solid #334155;
+      font-size: 0.95rem;
+    }
+    .data-row:last-child { border-bottom: none; }
+    .label { color: var(--muted); }
+    .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .status { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    .status.ok { background: var(--success); }
+    .status.bad { background: #ef4444; }
+    .motor-control { margin-bottom: 1.5rem; }
+    .motor-control label { display: block; margin-bottom: 0.4rem; font-weight: 500; }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    input[type=range] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+    .slider-value {
+      min-width: 60px;
+      text-align: right;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .encoder {
+      margin-top: 0.4rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .raw {
+      margin-top: 0.75rem;
+      background: #0f172a;
+      padding: 0.6rem;
+      border-radius: 6px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.8rem;
+      word-break: break-all;
+      color: #cbd5e1;
+    }
+    .gauge-card {
+      /* no longer full width */
+    }
+    .gauges {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 0.5rem;
+    }
+    .gauge {
+      text-align: center;
+      min-width: 120px;
+    }
+    .gauge svg {
+      width: 130px;
+      height: 130px;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4));
+    }
+    .gauge-label {
+      margin-top: 0.5rem;
+      font-weight: 600;
+      color: var(--accent);
+      font-size: 1rem;
+    }
+    .gauge-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+    .needle {
+      transform-origin: 90px 90px;
+      transition: transform 0.2s ease-out;
+    }
+    .tilt-group {
+      transform-origin: 90px 90px;
+      transition: transform 0.2s ease-out;
+    }
+    #map {
+      height: 320px;
+      width: 100%;
+      border-radius: 8px;
+      margin-top: 0.5rem;
+    }
+    .map-card {
+      /* half width via .pair */
+    }
+    .leaflet-container {
+      background: #0f172a;
+      font-family: inherit;
+    }
+    .arrow-icon {
+      width: 0;
+      height: 0;
+      border-left: 10px solid transparent;
+      border-right: 10px solid transparent;
+      border-bottom: 28px solid #38bdf8;
+      transform-origin: 50% 100%;
+      filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5));
+    }
+  </style>
+</head>
+<body>
+  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-relay)</span></h1>
+  <div class="grid" id="dashboard-grid">
+    <!-- Map + RTK details combined -->
+    <div class="card map-card" data-panel="map">
+      <h2><span class="status" id="rtk-status"></span>Position & Heading
+        <span class="panel-controls">
+          <button class="fs-btn" data-action="fullscreen" title="Fullscreen">⛶</button>
+          <button data-action="share" title="Open on another device">↗</button>
+        </span>
+      </h2>
+      <div style="margin-bottom:0.5rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <label for="waypoint-select" style="color:var(--muted);font-size:0.9rem;">Waypoints:</label>
+        <select id="waypoint-select" style="background:#0f172a;color:var(--text);border:1px solid #334155;border-radius:6px;padding:0.3rem 0.5rem;font-size:0.9rem;">
+          <option value="">— none —</option>
+        </select>
+        <button id="waypoint-clear" style="background:#334155;color:var(--text);border:none;border-radius:6px;padding:0.3rem 0.7rem;cursor:pointer;font-size:0.85rem;">Clear</button>
+      </div>
+      <div id="map"></div>
+      <div class="details-grid" style="margin-top:0.75rem;">
+        <div class="data-row"><span class="label">Latitude</span><span class="value" id="lat">—</span></div>
+        <div class="data-row"><span class="label">Longitude</span><span class="value" id="lon">—</span></div>
+        <div class="data-row"><span class="label">Altitude (m)</span><span class="value" id="alt">—</span></div>
+        <div class="data-row"><span class="label">Quality</span><span class="value" id="q">—</span></div>
+        <div class="data-row"><span class="label">Satellites</span><span class="value" id="sv">—</span></div>
+        <div class="data-row"><span class="label">HDOP</span><span class="value" id="hdop">—</span></div>
+        <div class="data-row"><span class="label">COG (°)</span><span class="value" id="cogt">—</span></div>
+        <div class="data-row"><span class="label">Speed (km/h)</span><span class="value" id="sog">—</span></div>
+      </div>
+      <div class="raw" id="map-info" style="margin-top:0.5rem">Waiting for position...</div>
+      <div class="raw" id="rtk-raw" style="margin-top:0.4rem">Waiting for data...</div>
+    </div>
+
+    <!-- Gauges + BNO details combined -->
+    <div class="card gauge-card" data-panel="gauges">
+      <h2><span class="status" id="bno-status"></span>Attitude Gauges
+        <span class="panel-controls">
+          <button class="fs-btn" data-action="fullscreen" title="Fullscreen">⛶</button>
+          <button data-action="share" title="Open on another device">↗</button>
+        </span>
+      </h2>
+      <div class="gauges">
+        <!-- Roll -->
+        <div class="gauge">
+          <svg viewBox="0 0 180 180">
+            <circle cx="90" cy="90" r="78" fill="none" stroke="#334155" stroke-width="10"/>
+            <circle cx="90" cy="90" r="65" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>
+            <line x1="90" y1="20" x2="90" y2="32" stroke="#64748b" stroke-width="2"/>
+            <line x1="90" y1="148" x2="90" y2="160" stroke="#64748b" stroke-width="2"/>
+            <g id="roll-group" class="tilt-group">
+              <line x1="30" y1="90" x2="150" y2="90" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+              <circle cx="90" cy="90" r="4" fill="#38bdf8"/>
+            </g>
+          </svg>
+          <div class="gauge-label">Roll</div>
+          <div class="gauge-value" id="gauge-roll">—</div>
+        </div>
+        <!-- Yaw / Compass -->
+        <div class="gauge">
+          <svg viewBox="0 0 180 180">
+            <circle cx="90" cy="90" r="78" fill="none" stroke="#334155" stroke-width="10"/>
+            <circle cx="90" cy="90" r="65" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>
+            <text x="90" y="28" text-anchor="middle" fill="#f87171" font-size="14" font-weight="700">N</text>
+            <text x="90" y="165" text-anchor="middle" fill="#94a3b8" font-size="12">S</text>
+            <text x="20" y="95" text-anchor="middle" fill="#94a3b8" font-size="12">W</text>
+            <text x="160" y="95" text-anchor="middle" fill="#94a3b8" font-size="12">E</text>
+            <g id="yaw-group" class="tilt-group">
+              <polygon points="90,30 84,70 90,62 96,70" fill="#fbbf24"/>
+              <polygon points="90,150 84,110 90,118 96,110" fill="#64748b"/>
+              <circle cx="90" cy="90" r="5" fill="#fbbf24"/>
+            </g>
+          </svg>
+          <div class="gauge-label">Yaw / Compass</div>
+          <div class="gauge-value" id="gauge-yaw">—</div>
+        </div>
+        <!-- Pitch -->
+        <div class="gauge">
+          <svg viewBox="0 0 180 180">
+            <circle cx="90" cy="90" r="78" fill="none" stroke="#334155" stroke-width="10"/>
+            <circle cx="90" cy="90" r="65" fill="#0f172a" stroke="#1e293b" stroke-width="2"/>
+            <line x1="90" y1="20" x2="90" y2="32" stroke="#64748b" stroke-width="2"/>
+            <line x1="90" y1="148" x2="90" y2="160" stroke="#64748b" stroke-width="2"/>
+            <g id="pitch-group" class="tilt-group">
+              <line x1="30" y1="90" x2="150" y2="90" stroke="#4ade80" stroke-width="4" stroke-linecap="round"/>
+              <circle cx="90" cy="90" r="4" fill="#4ade80"/>
+            </g>
+          </svg>
+          <div class="gauge-label">Pitch</div>
+          <div class="gauge-value" id="gauge-pitch">—</div>
+        </div>
+      </div>
+      <div class="details-grid" style="margin-top:0.75rem;">
+        <div class="data-row"><span class="label">Heading (mag °)</span><span class="value" id="heading">—</span></div>
+        <div class="data-row"><span class="label">True Heading (°)</span><span class="value" id="true-heading">—</span></div>
+        <div class="data-row"><span class="label">Declination (°)</span><span class="value" id="declination">—</span></div>
+        <div class="data-row"><span class="label">Roll (°)</span><span class="value" id="roll">—</span></div>
+        <div class="data-row"><span class="label">Pitch (°)</span><span class="value" id="pitch">—</span></div>
+        <div class="data-row"><span class="label">Calibration</span><span class="value" id="cal">—</span></div>
+        <div class="data-row" style="grid-column:1/-1"><span class="label">Quaternion</span><span class="value" id="quat" style="font-size:0.85rem">—</span></div>
+      </div>
+      <div class="raw" id="bno-raw" style="margin-top:0.5rem">Waiting for data...</div>
+    </div>
+
+    <!-- Motors -->
+    <div class="card" data-panel="motors">
+      <h2>Motor Control
+        <span class="panel-controls">
+          <button class="fs-btn" data-action="fullscreen" title="Fullscreen">⛶</button>
+          <button data-action="share" title="Open on another device">↗</button>
+        </span>
+      </h2>
+      <div class="motor-control" data-id="1">
+        <label>Motor 1</label>
+        <div class="slider-row">
+          <input type="range" min="-180" max="180" value="0" step="0.1" id="slider1">
+          <span class="slider-value" id="val1">0.0</span>
+        </div>
+        <div class="encoder">Encoder: <span id="enc1">—</span></div>
+      </div>
+      <div class="motor-control" data-id="2">
+        <label>Motor 2</label>
+        <div class="slider-row">
+          <input type="range" min="-180" max="180" value="0" step="0.1" id="slider2">
+          <span class="slider-value" id="val2">0.0</span>
+        </div>
+        <div class="encoder">Encoder: <span id="enc2">—</span></div>
+      </div>
+      <div class="motor-control" data-id="3">
+        <label>Motor 3</label>
+        <div class="slider-row">
+          <input type="range" min="-180" max="180" value="0" step="0.1" id="slider3">
+          <span class="slider-value" id="val3">0.0</span>
+        </div>
+        <div class="encoder">Encoder: <span id="enc3">—</span></div>
+      </div>
+    </div>
+
+    <!-- Pi Camera -->
+    <div class="card" data-panel="pi-cam">
+      <h2>
+        <span class="status" id="pi-cam-status"></span>Pi Camera
+        <span class="panel-controls">
+          <button class="cam-toggle" data-cam="pi_cam" title="Start/Stop">▶</button>
+          <button class="fs-btn" data-action="fullscreen" title="Fullscreen">⛶</button>
+          <button data-action="share" title="Open on another device">↗</button>
+        </span>
+      </h2>
+      <video id="video-pi" muted autoplay playsinline style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;object-fit:contain;"></video>
+      <div class="raw" id="pi-cam-info">Stopped</div>
+    </div>
+
+    <!-- Logitech C920 -->
+    <div class="card" data-panel="c920">
+      <h2>
+        <span class="status" id="c920-status"></span>Logitech C920
+        <span class="panel-controls">
+          <button class="cam-toggle" data-cam="c920" title="Start/Stop">▶</button>
+          <button class="fs-btn" data-action="fullscreen" title="Fullscreen">⛶</button>
+          <button data-action="share" title="Open on another device">↗</button>
+        </span>
+      </h2>
+      <iframe id="video-c920" src="about:blank" style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;"></iframe>
+      <div class="raw" id="c920-info">Stopped</div>
+    </div>
+  </div>
+  <div class="connection" id="conn">Connecting...</div>
+
+  <script src="jmuxer.min.js"></script>
+  <script>
+    const ws = new WebSocket(`ws://${location.host}`);
+    const statusEls = { rtk: document.getElementById('rtk-status'), bno: document.getElementById('bno-status') };
+
+    function setStatus(id, ok) {
+      statusEls[id].className = 'status ' + (ok ? 'ok' : 'bad');
+    }
+
+    ws.onopen = () => {
+      document.getElementById('conn').textContent = 'Connected';
+    };
+    ws.onclose = () => {
+      document.getElementById('conn').textContent = 'Disconnected — reconnecting...';
+      setTimeout(() => location.reload(), 3000);
+    };
+    ws.onerror = () => setStatus('rtk', false);
+
+    function updateGauge(axis, degrees) {
+      const group = document.getElementById(axis + '-group');
+      const valueEl = document.getElementById('gauge-' + axis);
+      if (!group || !valueEl) return;
+      let rot = degrees;
+      if (axis === 'roll' || axis === 'pitch') {
+        // Clamp visual tilt for readability
+        rot = Math.max(-60, Math.min(60, degrees));
+      }
+      // Yaw: full rotation (0 = N up)
+      group.style.transform = `rotate(${rot}deg)`;
+      valueEl.textContent = degrees.toFixed(1) + '°';
+    }
+
+    // Parse helpers
+    function parseRTK(line) {
+      const obj = {};
+      const parts = line.split(/\s+/);
+      parts.forEach(p => {
+        const m = p.match(/^([a-zA-Z_]+)=(.+)$/);
+        if (m) obj[m[1]] = m[2];
+      });
+      return obj;
+    }
+    function parseBNO(line) {
+      const obj = {};
+      const h = line.match(/H=\s*([-\d.]+)/);
+      const r = line.match(/R=\s*([-\d.]+)/);
+      const p = line.match(/P=\s*([-\d.]+)/);
+      const c = line.match(/cal=(\d+)/);
+      const q = line.match(/Q=\(([^)]+)\)/);
+      if (h) obj.heading = parseFloat(h[1]);
+      if (r) obj.roll = parseFloat(r[1]);
+      if (p) obj.pitch = parseFloat(p[1]);
+      if (c) obj.cal = c[1];
+      if (q) obj.quat = q[1];
+      return obj;
+    }
+
+    // Map
+    let map, marker, currentPos = null, currentHeading = null, currentCogt = null, currentSpeed = null, currentDeclination = null;
+
+    // Approximate magnetic declination (east positive, degrees).
+    // Tuned for the Wesley Chapel / Tampa Bay area (~28.2°N, 82.3°W) where
+    // declination is about -6.5° (west) in 2026. Adjusts slightly with position.
+    function getDeclination(lat, lon) {
+      if (lat == null || lon == null || isNaN(lat) || isNaN(lon)) return null;
+      const baseLat = 28.2;
+      const baseLon = -82.3;
+      const baseDec = -6.5; // east positive
+      const dLat = (lat - baseLat) * -0.25;
+      const dLon = (lon - baseLon) * 0.12;
+      return baseDec + dLat + dLon;
+    }
+
+    function normalizeAngle(deg) {
+      if (deg == null || isNaN(deg)) return null;
+      let a = deg % 360;
+      if (a < 0) a += 360;
+      return a;
+    }
+
+    function getTrueHeading() {
+      if (currentHeading == null || isNaN(currentHeading)) return null;
+      if (currentDeclination == null || isNaN(currentDeclination)) return currentHeading;
+      return normalizeAngle(currentHeading + currentDeclination);
+    }
+
+    function initMap() {
+      try {
+        if (typeof L === 'undefined') {
+          document.getElementById('map').innerHTML = '<div style="padding:2rem;text-align:center;color:#94a3b8">Leaflet failed to load (check network/CDN).</div>';
+          return;
+        }
+        map = L.map('map').setView([28.26, -82.28], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19
+        }).addTo(map);
+
+        const arrowIcon = L.divIcon({
+          className: '',
+          html: '<div class="arrow-icon" id="map-arrow"></div>',
+          iconSize: [20, 28],
+          iconAnchor: [10, 28]
+        });
+        marker = L.marker([28.26, -82.28], { icon: arrowIcon }).addTo(map);
+      } catch (e) {
+        console.error('Map init failed', e);
+        document.getElementById('map').innerHTML = '<div style="padding:2rem;text-align:center;color:#f87171">Map error: ' + e.message + '</div>';
+      }
+    }
+
+    function updateMapMarker() {
+      if (!marker || !currentPos) return;
+      marker.setLatLng(currentPos);
+      // Prefer COGT only when speed is high enough for it to be reliable
+      const SPEED_THRESHOLD = 1.0; // km/h
+      let bearing = null;
+      let src = 'BNO true';
+      if (currentCogt !== null && !isNaN(currentCogt) && currentSpeed !== null && currentSpeed >= SPEED_THRESHOLD) {
+        bearing = currentCogt;
+        src = 'COGT';
+      } else {
+        bearing = getTrueHeading();
+        src = (currentDeclination != null) ? 'True (BNO+dec)' : 'BNO mag';
+      }
+      if (bearing !== null && !isNaN(bearing)) {
+        const arrow = document.getElementById('map-arrow');
+        if (arrow) {
+          arrow.style.transform = `rotate(${bearing}deg)`;
+        }
+        // Also drive the compass gauge with the chosen heading
+        updateGauge('yaw', bearing);
+        const thEl = document.getElementById('true-heading');
+        if (thEl) thEl.textContent = bearing.toFixed(1);
+      }
+      const info = document.getElementById('map-info');
+      if (info) {
+        const decStr = currentDeclination != null ? `  Dec ${currentDeclination.toFixed(1)}°` : '';
+        const spdStr = currentSpeed != null ? `  Spd ${currentSpeed.toFixed(1)}` : '';
+        info.textContent = `Lat ${currentPos.lat.toFixed(6)}  Lon ${currentPos.lng.toFixed(6)}  Heading ${bearing != null ? bearing.toFixed(1) + '° (' + src + ')' : '—'}${spdStr}${decStr}`;
+      }
+      if (!map.getBounds().contains(currentPos)) {
+        map.panTo(currentPos);
+      }
+    }
+
+    initMap();
+
+    // Waypoints
+    let waypointLayer = null;
+
+    async function loadWaypointList() {
+      try {
+        const res = await fetch('/api/waypoints');
+        const files = await res.json();
+        const sel = document.getElementById('waypoint-select');
+        sel.innerHTML = '<option value="">— none —</option>';
+        files.forEach(f => {
+          const opt = document.createElement('option');
+          opt.value = f;
+          opt.textContent = f;
+          sel.appendChild(opt);
+        });
+      } catch (e) {
+        console.error('Failed to list waypoints', e);
+      }
+    }
+
+    function clearWaypoints() {
+      if (waypointLayer && map) {
+        map.removeLayer(waypointLayer);
+        waypointLayer = null;
+      }
+    }
+
+    async function loadWaypoints(filename) {
+      clearWaypoints();
+      if (!filename || !map) return;
+      try {
+        const res = await fetch('/api/waypoints/' + encodeURIComponent(filename));
+        const data = await res.json();
+        if (!data.points || !data.points.length) return;
+
+        waypointLayer = L.layerGroup().addTo(map);
+        const bounds = [];
+        data.points.forEach(pt => {
+          const icon = L.divIcon({
+            className: '',
+            html: `<div style="background:#f59e0b;color:#0f172a;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,0.4);">${pt.num}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          });
+          const m = L.marker([pt.lat, pt.lon], { icon }).addTo(waypointLayer);
+          const tip = pt.label ? `${pt.num}: ${pt.label}` : `Waypoint ${pt.num}`;
+          m.bindTooltip(tip, { permanent: false, direction: 'top' });
+          bounds.push([pt.lat, pt.lon]);
+        });
+        if (bounds.length) {
+          map.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
+        }
+      } catch (e) {
+        console.error('Failed to load waypoints', e);
+      }
+    }
+
+    document.getElementById('waypoint-select').addEventListener('change', (e) => {
+      loadWaypoints(e.target.value);
+    });
+    document.getElementById('waypoint-clear').addEventListener('click', () => {
+      document.getElementById('waypoint-select').value = '';
+      clearWaypoints();
+    });
+
+    loadWaypointList();
+
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'rtk') {
+        setStatus('rtk', true);
+        document.getElementById('rtk-raw').textContent = msg.data;
+        const d = parseRTK(msg.data);
+        if (d.lat) document.getElementById('lat').textContent = parseFloat(d.lat).toFixed(8);
+        if (d.lon) document.getElementById('lon').textContent = parseFloat(d.lon).toFixed(8);
+        if (d.alt) document.getElementById('alt').textContent = parseFloat(d.alt).toFixed(2);
+        if (d.q) document.getElementById('q').textContent = d.q;
+        if (d.sv) document.getElementById('sv').textContent = d.sv;
+        if (d.hdop) document.getElementById('hdop').textContent = d.hdop;
+        if (d.cogt) document.getElementById('cogt').textContent = d.cogt === 'nan' ? 'n/a' : d.cogt;
+        if (d.sog_kmh) {
+          currentSpeed = parseFloat(d.sog_kmh);
+          document.getElementById('sog').textContent = currentSpeed.toFixed(2);
+        }
+        if (d.lat && d.lon) {
+          currentPos = L.latLng(parseFloat(d.lat), parseFloat(d.lon));
+          // Compute magnetic declination from current position
+          const dec = getDeclination(currentPos.lat, currentPos.lng);
+          if (dec != null) {
+            currentDeclination = dec;
+            const decEl = document.getElementById('declination');
+            if (decEl) decEl.textContent = dec.toFixed(1);
+          }
+        }
+        if (d.cogt && d.cogt !== 'nan') {
+          currentCogt = parseFloat(d.cogt);
+        } else {
+          currentCogt = null;
+        }
+        updateMapMarker();
+        // Refresh compass with new declination
+        const trueH = getTrueHeading();
+        if (trueH != null) {
+          updateGauge('yaw', trueH);
+          const thEl = document.getElementById('true-heading');
+          if (thEl) thEl.textContent = trueH.toFixed(1);
+        }
+      }
+      if (msg.type === 'bno') {
+        setStatus('bno', true);
+        document.getElementById('bno-raw').textContent = msg.data;
+        const d = parseBNO(msg.data);
+        if (d.heading !== undefined) {
+          document.getElementById('heading').textContent = d.heading.toFixed(1);
+          currentHeading = d.heading;
+          const trueH = getTrueHeading();
+          const displayH = trueH != null ? trueH : d.heading;
+          updateGauge('yaw', displayH);
+          document.getElementById('true-heading').textContent = displayH.toFixed(1);
+        }
+        if (d.roll !== undefined) {
+          document.getElementById('roll').textContent = d.roll.toFixed(1);
+          updateGauge('roll', d.roll);
+        }
+        if (d.pitch !== undefined) {
+          document.getElementById('pitch').textContent = d.pitch.toFixed(1);
+          updateGauge('pitch', d.pitch);
+        }
+        if (d.cal) document.getElementById('cal').textContent = d.cal;
+        if (d.quat) document.getElementById('quat').textContent = d.quat;
+        updateMapMarker();
+      }
+      if (msg.type === 'mqtt') {
+        const m = msg.topic.match(/\/ROBOT\/MS\/(\d)/);
+        if (m) {
+          const id = m[1];
+          document.getElementById('enc' + id).textContent = msg.payload;
+        }
+      }
+      if (msg.type === 'init') {
+        Object.entries(msg.motors).forEach(([id, val]) => {
+          if (val !== null) document.getElementById('enc' + id).textContent = val;
+        });
+      }
+    };
+
+    // Panel controls: fullscreen and share / cast
+    document.querySelectorAll('.panel-controls button').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const card = btn.closest('.card');
+        if (!card) return;
+        const action = btn.dataset.action;
+        if (action === 'fullscreen') {
+          const isFs = card.classList.toggle('fullscreen');
+          btn.textContent = isFs ? '✕' : '⛶';
+          if (card.querySelector('#map') && typeof map !== 'undefined' && map) {
+            setTimeout(() => map.invalidateSize(), 150);
+          }
+        } else if (action === 'share') {
+          const panel = card.dataset.panel;
+          const url = new URL(location.href);
+          url.searchParams.set('panel', panel);
+          const presentUrl = url.toString();
+
+          // Try Presentation API first (shows device picker in supporting browsers)
+          if (navigator.presentation && window.PresentationRequest) {
+            const req = new PresentationRequest(presentUrl);
+            req.start().catch(err => {
+              console.warn('Presentation failed, falling back', err);
+              window.open(presentUrl, panel, 'width=1000,height=800');
+              alert('Device picker not available. A new window was opened — use Chrome’s Cast tab menu (⋮ → Cast) to send it to a Chromecast or other device.');
+            });
+          } else {
+            window.open(presentUrl, panel, 'width=1000,height=800');
+            alert('Presentation API not supported in this browser. A new window was opened — use Chrome’s Cast tab menu (⋮ → Cast) to send it to another device.');
+          }
+        }
+      });
+    });
+
+    // ---------- Camera streams (proxied through this server) ----------
+    function setCamStatus(statusId, ok) {
+      const el = document.getElementById(statusId);
+      if (el) el.className = 'status ' + (ok ? 'ok' : 'bad');
+    }
+
+    const C920_URL = '/cam/c920/';
+    let c920On = false;
+    let piSocket = null;
+    let piMuxer = null;
+
+    function stopPiPlayback() {
+      if (piSocket) {
+        piSocket.onclose = null;
+        piSocket.onerror = null;
+        piSocket.onmessage = null;
+        try { piSocket.close(); } catch (e) { /* already closed */ }
+        piSocket = null;
+      }
+      if (piMuxer) {
+        try { piMuxer.destroy(); } catch (e) { /* player already gone */ }
+        piMuxer = null;
+      }
+      const video = document.getElementById('video-pi');
+      if (video) {
+        try { video.pause(); } catch (e) { /* element reset */ }
+        video.removeAttribute('src');
+        video.load();
+      }
+    }
+
+    function startPi() {
+      stopPiPlayback();
+      const video = document.getElementById('video-pi');
+      const info = document.getElementById('pi-cam-info');
+      if (!video || !info) return;
+      info.textContent = 'Connecting…';
+      setCamStatus('pi-cam-status', true);
+      if (typeof JMuxer !== 'function') {
+        info.textContent = 'Video player failed to load';
+        setCamStatus('pi-cam-status', false);
+        return;
+      }
+      piMuxer = new JMuxer({
+        node: video,
+        mode: 'video',
+        flushingTime: 0,
+        fps: 30,
+        clearBuffer: true,
+        maxDelay: 500,
+      });
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      piSocket = new WebSocket(proto + location.host + '/cam/picam/live');
+      piSocket.binaryType = 'arraybuffer';
+      piSocket.onmessage = (ev) => {
+        if (typeof ev.data === 'string') {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch (e) { return; }
+          if (msg.type === 'error') {
+            info.textContent = msg.message || 'Pi camera error';
+            setCamStatus('pi-cam-status', false);
+          } else if (msg.type === 'live') {
+            info.textContent = 'Live';
+          }
+          return;
+        }
+        if (piMuxer) piMuxer.feed({ video: new Uint8Array(ev.data) });
+        const play = video.play();
+        if (play && play.catch) play.catch(() => {});
+        if (info.textContent !== 'Live') info.textContent = 'Live';
+      };
+      piSocket.onerror = () => {
+        info.textContent = 'Pi camera connection failed';
+        setCamStatus('pi-cam-status', false);
+      };
+      piSocket.onclose = () => {
+        if (info.textContent === 'Live') {
+          info.textContent = 'Pi camera disconnected';
+          setCamStatus('pi-cam-status', false);
+        } else if (info.textContent === 'Connecting…') {
+          info.textContent = 'Pi camera unavailable';
+          setCamStatus('pi-cam-status', false);
+        }
+      };
+    }
+
+    function stopPi() {
+      stopPiPlayback();
+      const info = document.getElementById('pi-cam-info');
+      if (info) info.textContent = 'Stopped';
+      setCamStatus('pi-cam-status', false);
+    }
+
+    function startC920() {
+      const frame = document.getElementById('video-c920');
+      const info = document.getElementById('c920-info');
+      if (!frame) return;
+      c920On = true;
+      frame.src = C920_URL;
+      info.textContent = 'Loading…';
+      setCamStatus('c920-status', true);
+      frame.onload = () => { if (c920On && info) info.textContent = 'Live'; };
+    }
+
+    function stopC920() {
+      c920On = false;
+      const frame = document.getElementById('video-c920');
+      const info = document.getElementById('c920-info');
+      if (frame) frame.src = 'about:blank';
+      if (info) info.textContent = 'Stopped';
+      setCamStatus('c920-status', false);
+    }
+
+    document.querySelectorAll('.cam-toggle').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const src = btn.dataset.cam;
+        const isOn = btn.textContent === '■';
+        if (src === 'c920') {
+          if (isOn) { stopC920(); btn.textContent = '▶'; }
+          else { startC920(); btn.textContent = '■'; }
+        } else if (src === 'pi_cam') {
+          if (isOn) { stopPi(); btn.textContent = '▶'; }
+          else { startPi(); btn.textContent = '■'; }
+        }
+      });
+    });
+
+    // Isolated panel view via ?panel=map|gauges|motors|pi-cam|c920
+    const params = new URLSearchParams(location.search);
+    const only = params.get('panel');
+    if (only) {
+      document.querySelectorAll('.card[data-panel]').forEach(c => {
+        if (c.dataset.panel !== only) c.style.display = 'none';
+      });
+      document.querySelector('h1').style.display = 'none';
+      const gridEl = document.getElementById('dashboard-grid');
+      if (gridEl) gridEl.style.gridTemplateColumns = '1fr';
+    }
+
+    // Pointer-based panel reorder (header only)
+    const grid = document.getElementById('dashboard-grid');
+    let dragging = null;
+    let placeholder = null;
+    let startY = 0;
+
+    grid.querySelectorAll('.card[data-panel]').forEach(card => {
+      const header = card.querySelector('h2');
+      if (!header) return;
+      header.style.cursor = 'grab';
+
+      header.addEventListener('mousedown', (e) => {
+        // Ignore clicks on the control buttons
+        if (e.target.closest('.panel-controls')) return;
+        if (e.button !== 0) return;
+        e.preventDefault();
+        dragging = card;
+        startY = e.clientY;
+        card.style.opacity = '0.6';
+        header.style.cursor = 'grabbing';
+
+        placeholder = document.createElement('div');
+        placeholder.style.height = card.offsetHeight + 'px';
+        placeholder.style.background = '#1e293b';
+        placeholder.style.borderRadius = '12px';
+        placeholder.style.border = '2px dashed #475569';
+        placeholder.style.margin = '0 0 1.25rem 0';
+        card.after(placeholder);
+
+        const onMove = (ev) => {
+          if (!dragging) return;
+          const dy = ev.clientY - startY;
+          card.style.transform = `translateY(${dy}px)`;
+          card.style.position = 'relative';
+          card.style.zIndex = '10';
+
+          const cards = [...grid.querySelectorAll('.card[data-panel]')].filter(c => c !== dragging);
+          for (const other of cards) {
+            const rect = other.getBoundingClientRect();
+            if (ev.clientY > rect.top && ev.clientY < rect.bottom) {
+              if (ev.clientY < rect.top + rect.height / 2) {
+                other.before(placeholder);
+              } else {
+                other.after(placeholder);
+              }
+              break;
+            }
+          }
+        };
+
+        const onUp = () => {
+          if (!dragging) return;
+          card.style.opacity = '';
+          card.style.transform = '';
+          card.style.position = '';
+          card.style.zIndex = '';
+          header.style.cursor = 'grab';
+          if (placeholder && placeholder.parentNode) {
+            placeholder.before(card);
+            placeholder.remove();
+          }
+          dragging = null;
+          placeholder = null;
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onUp);
+        };
+
+        document.addEventListener('mousemove', onMove);
+        document.addEventListener('mouseup', onUp);
+      });
+    });
+
+    // Sliders
+    for (let i = 1; i <= 3; i++) {
+      const slider = document.getElementById('slider' + i);
+      const valEl = document.getElementById('val' + i);
+      let timeout;
+      slider.addEventListener('input', () => {
+        const v = parseFloat(slider.value).toFixed(1);
+        valEl.textContent = v;
+        clearTimeout(timeout);
+        timeout = setTimeout(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'motor', id: i, value: parseFloat(v) }));
+          }
+        }, 80); // debounce
+      });
+    }
+  </script>
+</body>
+</html>

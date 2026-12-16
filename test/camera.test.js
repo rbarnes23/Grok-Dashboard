@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { resolveUpstream, rewriteBody, rewriteLocation } = require('../camera-proxy');
+const { H264Depacketizer, annexB } = require('../h264-depacketizer');
+const { whepUrl, h264PayloadTypes } = require('../pi-relay');
+
+const PI = 'http://100.109.182.59:8889/picam/';
+const C920 = 'http://100.109.182.59:8080/';
+
+test('camera paths stay on the known Pi address', () => {
+  assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
+  assert.equal(whepUrl('http://100.109.182.59:8889/picam'), 'http://100.109.182.59:8889/picam/whep');
+  assert.equal(
+    resolveUpstream('/cam/picam/whep', '/cam/picam', PI).href,
+    'http://100.109.182.59:8889/picam/whep'
+  );
+  assert.equal(
+    resolveUpstream('/cam/c920/?action=stream', '/cam/c920', C920).href,
+    'http://100.109.182.59:8080/?action=stream'
+  );
+  assert.equal(
+    resolveUpstream('/cam/c920/stream', '/cam/c920', C920).href,
+    'http://100.109.182.59:8080/stream'
+  );
+});
+
+test('proxy rejects paths that escape the camera prefix', () => {
+  assert.equal(resolveUpstream('/cam/c920/../../etc/passwd', '/cam/c920', C920), null);
+  assert.equal(resolveUpstream('/cam/picam/%2e%2e/secret', '/cam/picam', PI), null);
+  assert.equal(resolveUpstream('/other', '/cam/c920', C920), null);
+});
+
+test('rewritten camera HTML does not contain the Tailscale address', () => {
+  const html = '<img src="/?action=stream"><img src="http://100.109.182.59:8080/stream">';
+  const out = rewriteBody(html, C920, '/cam/c920');
+  assert.equal(out.includes('100.109.182.59'), false);
+  assert.match(out, /src="\/cam\/c920\/\?action=stream"/);
+  assert.match(out, /src="\/cam\/c920\/stream"/);
+  assert.equal(
+    rewriteLocation('http://100.109.182.59:8080/stream.html', C920, '/cam/c920'),
+    '/cam/c920/stream.html'
+  );
+});
+
+test('H264 RTP depacketizer reassembles single NAL, STAP-A, and FU-A', () => {
+  const dep = new H264Depacketizer();
+  assert.deepEqual(dep.push(Buffer.from([0x67, 0x01])).map((n) => [...n]), [[0x67, 0x01]]);
+
+  const stap = Buffer.from([0x78, 0x00, 0x02, 0x67, 0xaa, 0x00, 0x02, 0x68, 0xbb]);
+  const stapNals = dep.push(stap).map((n) => [...n]);
+  assert.deepEqual(stapNals, [[0x67, 0xaa], [0x68, 0xbb]]);
+
+  const fu = new H264Depacketizer();
+  assert.deepEqual(fu.push(Buffer.from([0x7c, 0x85, 0x11, 0x22])), []);
+  const done = fu.push(Buffer.from([0x7c, 0x45, 0x33, 0x44]));
+  assert.deepEqual([...done[0]], [0x65, 0x11, 0x22, 0x33, 0x44]);
+  assert.ok(annexB(done).subarray(0, 4).equals(Buffer.from([0, 0, 0, 1])));
+});
+
+test('answer SDP reports H264 payload types only', () => {
+  const sdp = [
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+    'a=rtpmap:111 opus/48000/2',
+    'm=video 9 UDP/TLS/RTP/SAVPF 96 97',
+    'a=rtpmap:96 H264/90000',
+    'a=rtpmap:97 rtx/90000',
+  ].join('\r\n');
+  assert.deepEqual([...h264PayloadTypes(sdp)], [96]);
+});
