@@ -8,9 +8,8 @@ const cors = require('cors');
 const fs = require('fs');
 const geomagnetism = require('geomagnetism');
 const {
-  DEFAULT_C920_UPSTREAM,
   piCamUpstreams,
-  proxyMjpeg,
+  c920Upstreams,
 } = require('./camera-proxy');
 const { PiCameraRelay } = require('./pi-relay');
 
@@ -153,20 +152,23 @@ app.get('/api/waypoints/:filename', (req, res) => {
 });
 
 const PI_CAM_UPSTREAMS = piCamUpstreams();
-const C920_UPSTREAM = process.env.C920_UPSTREAM || DEFAULT_C920_UPSTREAM;
-const piRelay = new PiCameraRelay(PI_CAM_UPSTREAMS);
+const C920_UPSTREAMS = c920Upstreams();
+const piRelay = new PiCameraRelay(PI_CAM_UPSTREAMS, 'Pi camera');
+const c920Relay = new PiCameraRelay(C920_UPSTREAMS, 'C920');
 
-app.use('/cam/c920', (req, res) => {
-  proxyMjpeg(req, res, C920_UPSTREAM);
-});
-app.use('/cam/picam', (req, res) => {
-  const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
-  if (pathOnly === '/cam/picam/live') {
-    res.status(426).type('text/plain').send('Use WebSocket');
-    return;
-  }
-  res.status(404).type('text/plain').send('Not found');
-});
+function cameraLiveRoute(livePath) {
+  return (req, res) => {
+    const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
+    if (pathOnly === livePath) {
+      res.status(426).type('text/plain').send('Use WebSocket');
+      return;
+    }
+    res.status(404).type('text/plain').send('Not found');
+  };
+}
+
+app.use('/cam/c920', cameraLiveRoute('/cam/c920/live'));
+app.use('/cam/picam', cameraLiveRoute('/cam/picam/live'));
 
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ noServer: true });
@@ -181,6 +183,10 @@ server.on('upgrade', (req, socket, head) => {
   }
   if (pathname === '/cam/picam/live') {
     piRelay.handleUpgrade(req, socket, head);
+    return;
+  }
+  if (pathname === '/cam/c920/live') {
+    c920Relay.handleUpgrade(req, socket, head);
     return;
   }
   if (pathname === '/') {
@@ -450,5 +456,5 @@ server.on('error', (err) => {
 server.listen(HTTP_PORT, () => {
   console.log(`Dashboard server running at http://localhost:${HTTP_PORT}`);
   console.log(`Pi camera upstreams ${PI_CAM_UPSTREAMS.join(', ')} relayed at /cam/picam/live`);
-  console.log(`C920 upstream ${C920_UPSTREAM} proxied at /cam/c920/`);
+  console.log(`C920 upstreams ${C920_UPSTREAMS.join(', ')} relayed at /cam/c920/live`);
 });

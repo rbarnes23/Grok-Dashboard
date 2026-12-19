@@ -29,7 +29,8 @@ function h264Codecs() {
 }
 
 class PiCameraRelay {
-  constructor(pageUrls) {
+  constructor(pageUrls, label = 'Pi camera') {
+    this.label = label;
     this.pageUrls = Array.isArray(pageUrls) ? pageUrls : [pageUrls];
     this.pageUrl = this.pageUrls[0];
     this.whep = whepUrl(this.pageUrl);
@@ -84,8 +85,8 @@ class PiCameraRelay {
           if (this.clients.has(ws)) follow();
           return;
         }
-        console.error(`Pi camera relay failed: ${err.message}`);
-        this.sendText(ws, { type: 'error', message: publicError(err) });
+        console.error(`${this.label} relay failed: ${err.message}`);
+        this.sendText(ws, { type: 'error', message: publicError(err, this.label) });
       });
     };
     follow();
@@ -136,10 +137,10 @@ class PiCameraRelay {
       if (this.connectAbort === probe) this.connectAbort = null;
       if (epoch !== this.epoch) throw new RelayStopped();
       if (!answers) {
-        console.error(`Pi camera ${pageUrl} did not answer`);
+        console.error(`${this.label} ${pageUrl} did not answer`);
         continue;
       }
-      console.log(`Pi camera relay connecting to ${whep}`);
+      console.log(`${this.label} relay connecting to ${whep}`);
       try {
         await this.openPeer(whep, last ? 12000 : 5000, epoch);
         if (epoch !== this.epoch) throw new RelayStopped();
@@ -149,20 +150,20 @@ class PiCameraRelay {
         }
         this.ready = true;
         this.watchPeer(this.pc, epoch);
-        console.log(`Pi camera relay using ${pageUrl}`);
+        console.log(`${this.label} relay using ${pageUrl}`);
         return;
       } catch (err) {
         if (epoch !== this.epoch) throw new RelayStopped();
         if (!(err && err.code === 'stopped')) {
           lastErr = err;
-          console.error(`Pi camera ${pageUrl} failed: ${err.message}`);
+          console.error(`${this.label} ${pageUrl} failed: ${err.message}`);
         }
         if (this.epoch === epoch) this.resetPeer();
         if (err && err.code === 'stopped') throw err;
       }
     }
     if (!this.stillCurrent(epoch)) throw new RelayStopped();
-    throw lastErr || new Error('Pi camera unreachable');
+    throw lastErr || new Error(`${this.label} unreachable`);
   }
 
   stillCurrent(epoch) {
@@ -209,7 +210,7 @@ class PiCameraRelay {
     await pc.setLocalDescription(offer);
     const local = pc.localDescription && pc.localDescription.sdp;
     if (!local || !local.includes('a=candidate')) {
-      throw new Error('Pi camera WebRTC gathered no local candidates');
+      throw new Error(`${this.label} WebRTC gathered no local candidates`);
     }
 
     const response = await fetch(whep, {
@@ -226,16 +227,16 @@ class PiCameraRelay {
       throw new RelayStopped();
     }
     if (response.status !== 200 && response.status !== 201) {
-      throw new Error(`Pi camera WebRTC failed (${response.status})`);
+      throw new Error(`${this.label} WebRTC failed (${response.status})`);
     }
     if (sessionUrl) this.sessionUrl = sessionUrl;
 
     this.payloadTypes = h264PayloadTypes(answer);
     if (this.payloadTypes.size === 0) {
-      throw new Error('Pi camera is not sending H264');
+      throw new Error(`${this.label} is not sending H264`);
     }
     await pc.setRemoteDescription({ type: 'answer', sdp: answer });
-    await waitForMedia(pc, this.mediaArrived.promise, mediaTimeoutMs);
+    await waitForMedia(pc, this.mediaArrived.promise, mediaTimeoutMs, this.label);
   }
 
   onTrack(event) {
@@ -253,7 +254,7 @@ class PiCameraRelay {
       try {
         this.onRtp(rtp);
       } catch (err) {
-        console.error('Pi camera RTP error', err.message);
+        console.error(`${this.label} RTP error`, err.message);
       }
     });
     this.rtpUnsub = () => sub.unSubscribe();
@@ -280,13 +281,13 @@ class PiCameraRelay {
       this.stop();
       return;
     }
-    console.error('Pi camera WebRTC dropped, reconnecting');
+    console.error(`${this.label} WebRTC dropped, reconnecting`);
     this.resetPeer();
     this.ensureStarted().catch((err) => {
       if (!err || err.code === 'stopped') return;
-      console.error(`Pi camera relay failed: ${err.message}`);
+      console.error(`${this.label} relay failed: ${err.message}`);
       for (const ws of this.clients) {
-        this.sendText(ws, { type: 'error', message: publicError(err) });
+        this.sendText(ws, { type: 'error', message: publicError(err, this.label) });
       }
     });
   }
@@ -401,7 +402,7 @@ class PiCameraRelay {
     clearTimeout(this.stopTimer);
     this.stopTimer = null;
     this.resetPeer();
-    console.log('Pi camera relay stopped');
+    console.log(`${this.label} relay stopped`);
   }
 }
 
@@ -412,10 +413,10 @@ class RelayStopped extends Error {
   }
 }
 
-function publicError(err) {
-  const message = err && err.message ? err.message : 'Pi camera unreachable';
-  if (message.startsWith('Pi camera')) return message;
-  return 'Pi camera unreachable';
+function publicError(err, label = 'Pi camera') {
+  const message = err && err.message ? err.message : `${label} unreachable`;
+  if (message.startsWith(label)) return message;
+  return `${label} unreachable`;
 }
 
 function abortAfter(signal, ms) {
@@ -453,7 +454,7 @@ function readerAnswers(pageUrl, signal) {
     .catch(() => false);
 }
 
-function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
+function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000, label = 'Pi camera') {
   return new Promise((resolve, reject) => {
     let sub;
     let settled = false;
@@ -465,10 +466,10 @@ function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
       if (err) reject(err);
       else resolve();
     };
-    const timer = setTimeout(() => finish(new Error('Pi camera WebRTC timed out')), mediaTimeoutMs);
+    const timer = setTimeout(() => finish(new Error(`${label} WebRTC timed out`)), mediaTimeoutMs);
     if (firstPacket) firstPacket.then(() => finish());
     sub = pc.connectionStateChange.subscribe((state) => {
-      if (state === 'failed' || state === 'closed') finish(new Error('Pi camera WebRTC failed'));
+      if (state === 'failed' || state === 'closed') finish(new Error(`${label} WebRTC failed`));
     });
   });
 }
