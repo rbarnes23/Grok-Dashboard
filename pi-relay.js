@@ -452,6 +452,14 @@ function cameraRequest(urlString, options = {}) {
     if (options.body && headers['Content-Length'] == null && headers['content-length'] == null) {
       headers['Content-Length'] = Buffer.byteLength(options.body);
     }
+    let settled = false;
+    const settle = (err, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else resolve(value);
+    };
     const req = lib.request(url, { method, headers }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -463,14 +471,14 @@ function cameraRequest(urlString, options = {}) {
           try {
             next = new URL(location, url);
           } catch (err) {
-            reject(err);
+            settle(err);
             return;
           }
           if (next.host !== url.host) {
-            resolve({ status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+            settle(null, { status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
             return;
           }
-          resolve(cameraRequest(next.href, {
+          settle(null, cameraRequest(next.href, {
             method,
             headers: options.headers,
             signal,
@@ -479,7 +487,11 @@ function cameraRequest(urlString, options = {}) {
           }));
           return;
         }
-        resolve({ status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+        settle(null, { status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+      });
+      res.on('error', (err) => settle(err));
+      res.on('close', () => {
+        if (!res.complete) settle(new Error('camera response closed'));
       });
     });
     const timer = setTimeout(() => {
@@ -490,11 +502,10 @@ function cameraRequest(urlString, options = {}) {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
     };
-    req.on('error', (err) => {
-      cleanup();
-      reject(err);
+    req.on('error', (err) => settle(err));
+    req.on('close', () => {
+      if (!settled) settle(new Error('camera request closed'));
     });
-    req.on('close', cleanup);
     if (signal) {
       if (signal.aborted) onAbort();
       else signal.addEventListener('abort', onAbort, { once: true });

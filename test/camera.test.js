@@ -10,7 +10,7 @@ const {
   c920Upstreams,
 } = require('../camera-proxy');
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
-const { PiCameraRelay, readerAnswers, whepUrl, h264PayloadTypes } = require('../pi-relay');
+const { PiCameraRelay, readerAnswers, cameraRequest, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
 const PI = 'http://100.109.182.59:8889/picam';
 const C920 = 'http://100.109.182.59:8889/c920';
@@ -74,6 +74,23 @@ test('camera reader probe accepts only a page that answers', async () => {
     assert.equal(await readerAnswers('http://127.0.0.1:9/picam'), false);
   } finally {
     global.fetch = realFetch;
+    server.close();
+  }
+});
+
+test('a camera response that closes early does not hang', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': '100' });
+    res.write('partial');
+    res.socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const started = Date.now();
+  try {
+    await assert.rejects(cameraRequest(`http://127.0.0.1:${port}/picam`, { timeoutMs: 1500 }));
+    assert.ok(Date.now() - started < 1000);
+  } finally {
     server.close();
   }
 });
