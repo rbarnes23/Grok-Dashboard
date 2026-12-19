@@ -766,10 +766,16 @@
         });
       }
 
+      function setToggle(on) {
+        const btn = document.querySelector(`.cam-toggle[data-cam="${opts.cam}"]`);
+        if (btn) btn.textContent = on ? '■' : '▶';
+      }
+
       function failStart(info, message) {
         stopPlayback();
         if (info) info.textContent = message;
         setCamStatus(opts.statusId, false);
+        setToggle(false);
       }
 
       function start() {
@@ -777,24 +783,24 @@
         const info = document.getElementById(opts.infoId);
         try {
           stopPlayback();
-          if (!video || !info) return;
+          if (!video || !info) return false;
           info.textContent = 'Connecting…';
           setCamStatus(opts.statusId, true);
           if (typeof JMuxer !== 'function') {
             failStart(info, 'Video player failed to load');
-            return;
+            return false;
           }
           openMuxer(video);
         } catch (e) {
           failStart(info, 'Video player failed to load');
-          return;
+          return false;
         }
         const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
         try {
           socket = new WebSocket(proto + location.host + opts.livePath);
         } catch (e) {
           failStart(info, opts.failText);
-          return;
+          return false;
         }
         socket.binaryType = 'arraybuffer';
         socket.onmessage = (ev) => {
@@ -804,6 +810,7 @@
             if (msg.type === 'error') {
               info.textContent = msg.message || opts.failText;
               setCamStatus(opts.statusId, false);
+              setToggle(false);
             } else if (msg.type === 'reset') {
               try {
                 openMuxer(video);
@@ -813,6 +820,7 @@
               }
             } else if (msg.type === 'live') {
               info.textContent = 'Live';
+              setToggle(true);
             }
             return;
           }
@@ -824,16 +832,20 @@
         socket.onerror = () => {
           info.textContent = opts.failText;
           setCamStatus(opts.statusId, false);
+          setToggle(false);
         };
         socket.onclose = () => {
           if (info.textContent === 'Live') {
             info.textContent = opts.dropText;
             setCamStatus(opts.statusId, false);
+            setToggle(false);
           } else if (info.textContent === 'Connecting…') {
             info.textContent = opts.missText;
             setCamStatus(opts.statusId, false);
+            setToggle(false);
           }
         };
+        return true;
       }
 
       function stop() {
@@ -841,12 +853,14 @@
         const info = document.getElementById(opts.infoId);
         if (info) info.textContent = 'Stopped';
         setCamStatus(opts.statusId, false);
+        setToggle(false);
       }
 
       return { start, stop };
     }
 
     const piPlayer = createRelayPlayer({
+      cam: 'pi_cam',
       videoId: 'video-pi',
       infoId: 'pi-cam-info',
       statusId: 'pi-cam-status',
@@ -856,6 +870,7 @@
       missText: 'Pi camera unavailable',
     });
     const c920Player = createRelayPlayer({
+      cam: 'c920',
       videoId: 'video-c920',
       infoId: 'c920-info',
       statusId: 'c920-status',
@@ -865,9 +880,9 @@
       missText: 'C920 unavailable',
     });
 
-    function startPi() { piPlayer.start(); }
+    function startPi() { return piPlayer.start(); }
     function stopPi() { piPlayer.stop(); }
-    function startC920() { c920Player.start(); }
+    function startC920() { return c920Player.start(); }
     function stopC920() { c920Player.stop(); }
 
     document.querySelectorAll('.cam-toggle').forEach(btn => {
@@ -877,11 +892,11 @@
         const src = btn.dataset.cam;
         const isOn = btn.textContent === '■';
         if (src === 'c920') {
-          if (isOn) { stopC920(); btn.textContent = '▶'; }
-          else { startC920(); btn.textContent = '■'; }
+          if (isOn) stopC920();
+          else btn.textContent = startC920() ? '■' : '▶';
         } else if (src === 'pi_cam') {
-          if (isOn) { stopPi(); btn.textContent = '▶'; }
-          else { startPi(); btn.textContent = '■'; }
+          if (isOn) stopPi();
+          else btn.textContent = startPi() ? '■' : '▶';
         }
       });
     });
@@ -989,12 +1004,13 @@
 
     function armCamera(cam, start) {
       const btn = document.querySelector(`.cam-toggle[data-cam="${cam}"]`);
+      let started = false;
       try {
-        start();
-        if (btn) btn.textContent = '■';
+        started = start();
       } catch (e) {
-        if (btn) btn.textContent = '▶';
+        started = false;
       }
+      if (btn) btn.textContent = started ? '■' : '▶';
     }
     if (!only || only === 'pi-cam') armCamera('pi_cam', startPi);
     if (!only || only === 'c920') armCamera('c920', startC920);
