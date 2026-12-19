@@ -6,9 +6,20 @@ const DEFAULT_PI_CAM_UPSTREAMS = [
 ];
 const DEFAULT_C920_UPSTREAM = 'http://100.109.182.59:8889/c920/';
 
+function isCameraUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function splitUpstreams(envValue, fallback) {
   if (envValue && envValue.trim()) {
-    return envValue.split(',').map((part) => part.trim()).filter(Boolean);
+    const urls = envValue.split(',').map((part) => part.trim()).filter(isCameraUrl);
+    if (urls.length) return urls;
+    console.error(`Ignoring invalid camera upstream ${envValue}`);
   }
   return fallback.slice();
 }

@@ -31,9 +31,17 @@ function h264Codecs() {
 class PiCameraRelay {
   constructor(pageUrls, label = 'Pi camera') {
     this.label = label;
-    this.pageUrls = Array.isArray(pageUrls) ? pageUrls : [pageUrls];
-    this.pageUrl = this.pageUrls[0];
-    this.whep = whepUrl(this.pageUrl);
+    this.pageUrls = (Array.isArray(pageUrls) ? pageUrls : [pageUrls]).filter((url) => {
+      try {
+        whepUrl(url);
+        return true;
+      } catch {
+        console.error(`${this.label} ignoring invalid upstream ${url}`);
+        return false;
+      }
+    });
+    this.pageUrl = this.pageUrls[0] || null;
+    this.whep = this.pageUrl ? whepUrl(this.pageUrl) : null;
     this.clients = new Set();
     this.wss = new WebSocketServer({ noServer: true });
     this.wss.on('connection', (ws) => this.addClient(ws));

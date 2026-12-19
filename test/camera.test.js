@@ -20,8 +20,21 @@ test('defaults are the given WebRTC camera URLs', () => {
   assert.equal(DEFAULT_C920_UPSTREAM, C920);
   assert.deepEqual(piCamUpstreams(''), [PI]);
   assert.deepEqual(c920Upstreams(''), [C920]);
+  assert.deepEqual(c920Upstreams('not a url'), [C920]);
+  assert.deepEqual(c920Upstreams(','), [C920]);
+  assert.deepEqual(piCamUpstreams('ftp://example.invalid/picam/'), [PI]);
   assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
   assert.equal(whepUrl(C920), 'http://100.109.182.59:8889/c920/whep');
+});
+
+test('an invalid camera upstream does not throw while the relay loads', async () => {
+  const relay = new PiCameraRelay(['not a url', ','], 'C920');
+  assert.deepEqual(relay.pageUrls, []);
+  assert.equal(relay.whep, null);
+  relay.clients.add({ readyState: 1, gotKey: false, send() {} });
+  await assert.rejects(relay.ensureStarted(), /C920 unreachable/);
+  relay.stop();
+  await new Promise((resolve) => relay.wss.close(resolve));
 });
 
 test('the page plays both cameras through same-origin websockets', () => {
@@ -33,6 +46,10 @@ test('the page plays both cameras through same-origin websockets', () => {
   assert.equal(html.includes('100.109.182.59'), false);
   assert.equal(html.includes('8765'), false);
   assert.equal(html.includes('<img id="video-c920"'), false);
+  assert.match(html, /Video player failed to load/);
+  const sliderAt = html.indexOf("slider.addEventListener('input'");
+  const startAt = html.indexOf("armCamera('pi_cam', startPi)");
+  assert.ok(sliderAt > 0 && startAt > sliderAt);
 });
 
 test('camera reader probe accepts only a page that answers', async () => {

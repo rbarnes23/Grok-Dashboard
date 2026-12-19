@@ -766,21 +766,36 @@
         });
       }
 
-      function start() {
+      function failStart(info, message) {
         stopPlayback();
+        if (info) info.textContent = message;
+        setCamStatus(opts.statusId, false);
+      }
+
+      function start() {
         const video = document.getElementById(opts.videoId);
         const info = document.getElementById(opts.infoId);
-        if (!video || !info) return;
-        info.textContent = 'Connecting…';
-        setCamStatus(opts.statusId, true);
-        if (typeof JMuxer !== 'function') {
-          info.textContent = 'Video player failed to load';
-          setCamStatus(opts.statusId, false);
+        try {
+          stopPlayback();
+          if (!video || !info) return;
+          info.textContent = 'Connecting…';
+          setCamStatus(opts.statusId, true);
+          if (typeof JMuxer !== 'function') {
+            failStart(info, 'Video player failed to load');
+            return;
+          }
+          openMuxer(video);
+        } catch (e) {
+          failStart(info, 'Video player failed to load');
           return;
         }
-        openMuxer(video);
         const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-        socket = new WebSocket(proto + location.host + opts.livePath);
+        try {
+          socket = new WebSocket(proto + location.host + opts.livePath);
+        } catch (e) {
+          failStart(info, opts.failText);
+          return;
+        }
         socket.binaryType = 'arraybuffer';
         socket.onmessage = (ev) => {
           if (typeof ev.data === 'string') {
@@ -790,8 +805,12 @@
               info.textContent = msg.message || opts.failText;
               setCamStatus(opts.statusId, false);
             } else if (msg.type === 'reset') {
-              openMuxer(video);
-              info.textContent = 'Reconnecting…';
+              try {
+                openMuxer(video);
+                info.textContent = 'Reconnecting…';
+              } catch (e) {
+                failStart(info, 'Video player failed to load');
+              }
             } else if (msg.type === 'live') {
               info.textContent = 'Live';
             }
@@ -878,14 +897,6 @@
       const gridEl = document.getElementById('dashboard-grid');
       if (gridEl) gridEl.style.gridTemplateColumns = '1fr';
     }
-
-    function armCamera(cam, start) {
-      const btn = document.querySelector(`.cam-toggle[data-cam="${cam}"]`);
-      start();
-      if (btn) btn.textContent = '■';
-    }
-    if (!only || only === 'pi-cam') armCamera('pi_cam', startPi);
-    if (!only || only === 'c920') armCamera('c920', startC920);
 
     // Pointer-based panel reorder (header only)
     const grid = document.getElementById('dashboard-grid');
@@ -975,6 +986,18 @@
         }, 80); // debounce
       });
     }
+
+    function armCamera(cam, start) {
+      const btn = document.querySelector(`.cam-toggle[data-cam="${cam}"]`);
+      try {
+        start();
+        if (btn) btn.textContent = '■';
+      } catch (e) {
+        if (btn) btn.textContent = '▶';
+      }
+    }
+    if (!only || only === 'pi-cam') armCamera('pi_cam', startPi);
+    if (!only || only === 'c920') armCamera('c920', startC920);
   </script>
 </body>
 </html>
