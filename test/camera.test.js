@@ -1,89 +1,98 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const http = require('node:http');
-const { resolveUpstream, rewriteBody, rewriteLocation, mjpegTarget, proxyMjpeg, DEFAULT_PI_CAM_UPSTREAMS, DEFAULT_C920_UPSTREAM, piCamUpstreams } = require('../camera-proxy');
+const path = require('node:path');
+const {
+  DEFAULT_PI_CAM_UPSTREAMS,
+  DEFAULT_C920_UPSTREAM,
+  piCamUpstreams,
+  c920Upstreams,
+} = require('../camera-proxy');
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
-const { PiCameraRelay, readerAnswers, whepUrl, h264PayloadTypes } = require('../pi-relay');
+const { PiCameraRelay, readerAnswers, cameraRequest, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
-const PI = 'http://100.109.182.59:8889/picam/';
-const C920 = 'http://100.109.182.59:8765/';
+const PI = 'http://100.109.182.59:8889/picam';
+const C920 = 'http://100.109.182.59:8889/c920';
 
-test('defaults are the given camera URLs', () => {
-  assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [
-    'http://100.109.182.59:8889/picam/',
-    'http://192.168.254.50:8889/picam/',
-  ]);
-  assert.equal(DEFAULT_C920_UPSTREAM, 'http://100.109.182.59:8765/');
-  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[0]), 'http://100.109.182.59:8889/picam/whep');
-  assert.equal(whepUrl(DEFAULT_PI_CAM_UPSTREAMS[1]), 'http://192.168.254.50:8889/picam/whep');
-  assert.deepEqual(
-    piCamUpstreams('http://100.109.182.59:8889/picam/, http://192.168.254.50:8889/picam/'),
-    DEFAULT_PI_CAM_UPSTREAMS
-  );
+test('defaults are the given WebRTC camera URLs', () => {
+  assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [PI]);
+  assert.equal(DEFAULT_C920_UPSTREAM, C920);
+  assert.deepEqual(piCamUpstreams(''), [PI]);
+  assert.deepEqual(c920Upstreams(''), [C920]);
+  assert.deepEqual(c920Upstreams('not a url'), [C920]);
+  assert.deepEqual(c920Upstreams(','), [C920]);
+  assert.deepEqual(piCamUpstreams('ftp://example.invalid/picam/'), [PI]);
+  assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
+  assert.equal(whepUrl(C920), 'http://100.109.182.59:8889/c920/whep');
+  assert.equal(whepUrl('http://100.109.182.59:8889/picam/'), 'http://100.109.182.59:8889/picam/whep');
 });
 
-test('Pi reader probe accepts only a page that answers', async () => {
+test('an invalid camera upstream does not throw while the relay loads', async () => {
+  const relay = new PiCameraRelay(['not a url', ','], 'C920');
+  assert.deepEqual(relay.pageUrls, []);
+  assert.equal(relay.whep, null);
+  relay.clients.add({ readyState: 1, gotKey: false, send() {} });
+  await assert.rejects(relay.ensureStarted(), /C920 unreachable/);
+  relay.stop();
+  await new Promise((resolve) => relay.wss.close(resolve));
+});
+
+test('the page plays both cameras through same-origin websockets', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /<video id="video-pi"/);
+  assert.match(html, /<video id="video-c920"/);
+  assert.match(html, /\/cam\/picam\/live/);
+  assert.match(html, /\/cam\/c920\/live/);
+  assert.equal(html.includes('100.109.182.59'), false);
+  assert.equal(html.includes('8765'), false);
+  assert.equal(html.includes('<img id="video-c920"'), false);
+  assert.match(html, /Video player failed to load/);
+  const sliderAt = html.indexOf("slider.addEventListener('input'");
+  const startAt = html.indexOf("armCamera('pi_cam', startPi)");
+  assert.ok(sliderAt > 0 && startAt > sliderAt);
+});
+
+test('camera reader probe accepts only a page that answers', async () => {
   const server = http.createServer((req, res) => {
+    if (req.url === '/picam' || req.url === '/c920') {
+      res.writeHead(302, { Location: `${req.url}/` });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<html>picam</html>');
+    res.end('<html>camera</html>');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
+  const realFetch = global.fetch;
   try {
+    global.fetch = undefined;
+    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/picam`), true);
+    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/c920`), true);
     assert.equal(await readerAnswers(`http://127.0.0.1:${port}/picam/`), true);
-    assert.equal(await readerAnswers('http://127.0.0.1:9/picam/'), false);
+    assert.equal(await readerAnswers('http://127.0.0.1:9/picam'), false);
   } finally {
+    global.fetch = realFetch;
     server.close();
   }
 });
 
-test('camera paths stay on the known Pi address', () => {
-  assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
-  assert.equal(whepUrl('http://192.168.254.50:8889/picam/'), 'http://192.168.254.50:8889/picam/whep');
-  assert.equal(
-    resolveUpstream('/cam/picam/whep', '/cam/picam', PI).href,
-    'http://100.109.182.59:8889/picam/whep'
-  );
-  assert.equal(
-    resolveUpstream('/cam/c920/', '/cam/c920', C920).href,
-    'http://100.109.182.59:8765/'
-  );
-  assert.equal(
-    resolveUpstream('/cam/c920/?action=stream', '/cam/c920', C920).href,
-    'http://100.109.182.59:8765/?action=stream'
-  );
-  assert.equal(
-    resolveUpstream('/cam/c920/stream', '/cam/c920', C920).href,
-    'http://100.109.182.59:8765/stream'
-  );
-});
-
-test('C920 route is only a GET of the configured stream', () => {
-  const ok = mjpegTarget('GET', '/cam/c920/', C920);
-  assert.equal(ok.target.href, 'http://100.109.182.59:8765/');
-  assert.equal(mjpegTarget('HEAD', '/cam/c920', C920).target.href, 'http://100.109.182.59:8765/');
-  assert.equal(mjpegTarget('POST', '/cam/c920/', C920).status, 405);
-  assert.equal(mjpegTarget('GET', '/cam/c920/?action=stream', C920).status, 404);
-  assert.equal(mjpegTarget('GET', '/cam/c920/stream', C920).status, 404);
-  assert.equal(mjpegTarget('GET', '/cam/c920/../secret', C920).status, 404);
-});
-
-test('proxy rejects paths that escape the camera prefix', () => {
-  assert.equal(resolveUpstream('/cam/c920/../../etc/passwd', '/cam/c920', C920), null);
-  assert.equal(resolveUpstream('/cam/picam/%2e%2e/secret', '/cam/picam', PI), null);
-  assert.equal(resolveUpstream('/other', '/cam/c920', C920), null);
-});
-
-test('rewritten camera HTML does not contain the Tailscale address', () => {
-  const html = '<img src="/?action=stream"><img src="http://100.109.182.59:8765/stream">';
-  const out = rewriteBody(html, C920, '/cam/c920');
-  assert.equal(out.includes('100.109.182.59'), false);
-  assert.match(out, /src="\/cam\/c920\/\?action=stream"/);
-  assert.match(out, /src="\/cam\/c920\/stream"/);
-  assert.equal(
-    rewriteLocation('http://100.109.182.59:8765/stream.html', C920, '/cam/c920'),
-    '/cam/c920/stream.html'
-  );
+test('a camera response that closes early does not hang', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Length': '100' });
+    res.write('partial');
+    res.socket.destroy();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const started = Date.now();
+  try {
+    await assert.rejects(cameraRequest(`http://127.0.0.1:${port}/picam`, { timeoutMs: 1500 }));
+    assert.ok(Date.now() - started < 1000);
+  } finally {
+    server.close();
+  }
 });
 
 test('H264 RTP depacketizer reassembles single NAL, STAP-A, and FU-A', () => {
@@ -117,7 +126,7 @@ test('RTP reorder drops packets that were already delivered', () => {
 });
 
 test('stopping a relay clears the previous picture and does not stay ready', async () => {
-  const relay = new PiCameraRelay('http://192.168.254.50:8889/picam/');
+  const relay = new PiCameraRelay(C920, 'C920');
   const messages = [];
   const ws = {
     readyState: 1,
@@ -157,67 +166,8 @@ test('a finished relay start is not reused', async () => {
   await new Promise((resolve) => relay.wss.close(resolve));
 });
 
-function listen(server) {
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
-}
-
-test('a reset C920 stream does not crash the proxy', async () => {
-  const upstream = http.createServer((req, res) => {
-    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=frame' });
-    res.write('--frame\r\n');
-    res.destroy(new Error('reset'));
-  });
-  const upPort = await listen(upstream);
-  const dashboard = http.createServer((req, res) => proxyMjpeg(req, res, `http://127.0.0.1:${upPort}/`));
-  const dashPort = await listen(dashboard);
-  let status;
-  try {
-    status = await new Promise((resolve) => {
-      const req = http.get(`http://127.0.0.1:${dashPort}/cam/c920/`, (res) => {
-        res.on('data', () => {});
-        res.on('error', () => resolve(res.statusCode));
-        res.on('end', () => resolve(res.statusCode));
-        res.on('close', () => resolve(res.statusCode));
-      });
-      req.on('error', () => resolve('closed'));
-    });
-  } finally {
-    upstream.close();
-    dashboard.close();
-  }
-  assert.ok(status === 200 || status === 502 || status === 'closed', `unexpected status ${status}`);
-});
-
-test('closing the viewer closes the C920 upstream', async () => {
-  let upstreamClosed = false;
-  const upstream = http.createServer((req, res) => {
-    req.on('close', () => { upstreamClosed = true; });
-    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=frame' });
-    res.write('--frame\r\n');
-  });
-  const upPort = await listen(upstream);
-  const dashboard = http.createServer((req, res) => proxyMjpeg(req, res, `http://127.0.0.1:${upPort}/`));
-  const dashPort = await listen(dashboard);
-  await new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${dashPort}/cam/c920/`, (res) => {
-      res.on('data', () => {
-        req.destroy();
-        resolve();
-      });
-    });
-    req.on('error', () => resolve());
-  });
-  try {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  } finally {
-    upstream.close();
-    dashboard.close();
-  }
-  assert.equal(upstreamClosed, true);
-});
-
 test('a failed peer is restarted instead of staying ready', async () => {
-  const relay = new PiCameraRelay('http://127.0.0.1:9/picam/');
+  const relay = new PiCameraRelay('http://127.0.0.1:9/c920/', 'C920');
   const messages = [];
   const ws = {
     readyState: 1,

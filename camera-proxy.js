@@ -2,16 +2,34 @@ const http = require('http');
 const https = require('https');
 
 const DEFAULT_PI_CAM_UPSTREAMS = [
-  'http://100.109.182.59:8889/picam/',
-  'http://192.168.254.50:8889/picam/',
+  'http://100.109.182.59:8889/picam',
 ];
-const DEFAULT_C920_UPSTREAM = 'http://100.109.182.59:8765/';
+const DEFAULT_C920_UPSTREAM = 'http://100.109.182.59:8889/c920';
+
+function isCameraUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function splitUpstreams(envValue, fallback) {
+  if (envValue && envValue.trim()) {
+    const urls = envValue.split(',').map((part) => part.trim()).filter(isCameraUrl);
+    if (urls.length) return urls;
+    console.error(`Ignoring invalid camera upstream ${envValue}`);
+  }
+  return fallback.slice();
+}
 
 function piCamUpstreams(envValue = process.env.PI_CAM_UPSTREAM) {
-  if (envValue && envValue.trim()) {
-    return envValue.split(',').map((part) => part.trim()).filter(Boolean);
-  }
-  return DEFAULT_PI_CAM_UPSTREAMS.slice();
+  return splitUpstreams(envValue, DEFAULT_PI_CAM_UPSTREAMS);
+}
+
+function c920Upstreams(envValue = process.env.C920_UPSTREAM) {
+  return splitUpstreams(envValue, [DEFAULT_C920_UPSTREAM]);
 }
 
 const HOP_BY_HOP = new Set([
@@ -69,112 +87,6 @@ function resolveUpstream(originalUrl, publicPrefix, upstreamBase) {
   if (target.pathname !== bare && !target.pathname.startsWith(basePath)) return null;
   target.search = search;
   return target;
-}
-
-function mjpegTarget(method, originalUrl, upstreamBase) {
-  const verb = String(method || '').toUpperCase();
-  if (verb !== 'GET' && verb !== 'HEAD') return { status: 405 };
-  let url;
-  try {
-    url = new URL(originalUrl, 'http://dashboard.local');
-  } catch {
-    return { status: 400 };
-  }
-  if (url.search || url.hash) return { status: 404 };
-  if (url.pathname !== '/cam/c920' && url.pathname !== '/cam/c920/') return { status: 404 };
-  let target;
-  try {
-    target = new URL(upstreamBase);
-  } catch {
-    return { status: 400 };
-  }
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') return { status: 400 };
-  target.search = '';
-  target.hash = '';
-  return { target };
-}
-
-function sendPlain(res, status, message) {
-  if (!res || res.headersSent || res.writableEnded || res.destroyed) return;
-  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
-  res.end(message);
-}
-
-function proxyMjpeg(req, res, upstreamBase) {
-  const decision = mjpegTarget(req.method, req.originalUrl || req.url || '/', upstreamBase);
-  if (!decision.target) {
-    if (decision.status === 405) res.set('Allow', 'GET, HEAD');
-    const message = decision.status === 405 ? 'Method not allowed' : 'Not found';
-    res.status(decision.status).type('text/plain').send(message);
-    return;
-  }
-
-  const target = decision.target;
-  const lib = target.protocol === 'https:' ? https : http;
-  const headers = {
-    host: target.host,
-    accept: 'multipart/x-mixed-replace, image/jpeg, */*',
-    'accept-encoding': 'identity',
-  };
-  const preq = lib.request(target, { method: req.method, headers });
-  const connectTimer = setTimeout(() => {
-    preq.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' }));
-  }, 10000);
-  if (typeof connectTimer.unref === 'function') connectTimer.unref();
-
-  let upstream = null;
-  const stopUpstream = () => {
-    clearTimeout(connectTimer);
-    if (upstream) upstream.destroy();
-    preq.destroy();
-  };
-  const onClientGone = () => {
-    if (!res.writableEnded) stopUpstream();
-  };
-  req.on('aborted', onClientGone);
-  req.on('error', onClientGone);
-  res.on('error', onClientGone);
-  res.on('close', onClientGone);
-
-  preq.on('response', (pres) => {
-    clearTimeout(connectTimer);
-    upstream = pres;
-    pres.on('error', (err) => {
-      console.error(`Camera stream ${target.href} failed: ${err.message}`);
-      if (!res.headersSent) sendPlain(res, 502, 'Camera stream failed');
-      else if (!res.writableEnded) res.destroy();
-      pres.destroy();
-    });
-    if (res.destroyed || res.writableEnded) {
-      stopUpstream();
-      return;
-    }
-    const status = pres.statusCode || 502;
-    if (status >= 300 && status < 400) {
-      pres.resume();
-      if (!res.headersSent) sendPlain(res, 502, 'Camera redirect refused');
-      return;
-    }
-    const out = {};
-    if (pres.headers['content-type']) out['content-type'] = pres.headers['content-type'];
-    if (pres.headers['cache-control']) out['cache-control'] = pres.headers['cache-control'];
-    res.writeHead(status, out);
-    if (req.method === 'HEAD') {
-      pres.resume();
-      res.end();
-      return;
-    }
-    pres.pipe(res);
-  });
-
-  preq.on('error', (err) => {
-    clearTimeout(connectTimer);
-    if (res.destroyed || res.writableEnded) return;
-    console.error(`Camera proxy ${target.href} failed: ${err.code || ''} ${err.message}`);
-    const code = err.code ? ` (${err.code})` : '';
-    sendPlain(res, 502, `Camera upstream unreachable${code}`);
-  });
-  preq.end();
 }
 
 function rewriteBody(body, upstreamBase, publicPrefix) {
@@ -390,8 +302,7 @@ module.exports = {
   DEFAULT_PI_CAM_UPSTREAMS,
   DEFAULT_C920_UPSTREAM,
   piCamUpstreams,
-  mjpegTarget,
-  proxyMjpeg,
+  c920Upstreams,
   resolveUpstream,
   rewriteBody,
   rewriteLocation,

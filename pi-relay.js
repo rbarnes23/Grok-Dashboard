@@ -1,3 +1,5 @@
+const http = require('http');
+const https = require('https');
 const { RTCPeerConnection, useH264 } = require('werift');
 const { WebSocketServer } = require('ws');
 const { H264Depacketizer, RtpReorder, annexB, nalType } = require('./h264-depacketizer');
@@ -29,10 +31,19 @@ function h264Codecs() {
 }
 
 class PiCameraRelay {
-  constructor(pageUrls) {
-    this.pageUrls = Array.isArray(pageUrls) ? pageUrls : [pageUrls];
-    this.pageUrl = this.pageUrls[0];
-    this.whep = whepUrl(this.pageUrl);
+  constructor(pageUrls, label = 'Pi camera') {
+    this.label = label;
+    this.pageUrls = (Array.isArray(pageUrls) ? pageUrls : [pageUrls]).filter((url) => {
+      try {
+        whepUrl(url);
+        return true;
+      } catch {
+        console.error(`${this.label} ignoring invalid upstream ${url}`);
+        return false;
+      }
+    });
+    this.pageUrl = this.pageUrls[0] || null;
+    this.whep = this.pageUrl ? whepUrl(this.pageUrl) : null;
     this.clients = new Set();
     this.wss = new WebSocketServer({ noServer: true });
     this.wss.on('connection', (ws) => this.addClient(ws));
@@ -84,8 +95,8 @@ class PiCameraRelay {
           if (this.clients.has(ws)) follow();
           return;
         }
-        console.error(`Pi camera relay failed: ${err.message}`);
-        this.sendText(ws, { type: 'error', message: publicError(err) });
+        console.error(`${this.label} relay failed: ${err.message}`);
+        this.sendText(ws, { type: 'error', message: publicError(err, this.label) });
       });
     };
     follow();
@@ -136,10 +147,9 @@ class PiCameraRelay {
       if (this.connectAbort === probe) this.connectAbort = null;
       if (epoch !== this.epoch) throw new RelayStopped();
       if (!answers) {
-        console.error(`Pi camera ${pageUrl} did not answer`);
-        continue;
+        console.error(`${this.label} ${pageUrl} did not answer`);
       }
-      console.log(`Pi camera relay connecting to ${whep}`);
+      console.log(`${this.label} relay connecting to ${whep}`);
       try {
         await this.openPeer(whep, last ? 12000 : 5000, epoch);
         if (epoch !== this.epoch) throw new RelayStopped();
@@ -149,20 +159,20 @@ class PiCameraRelay {
         }
         this.ready = true;
         this.watchPeer(this.pc, epoch);
-        console.log(`Pi camera relay using ${pageUrl}`);
+        console.log(`${this.label} relay using ${pageUrl}`);
         return;
       } catch (err) {
         if (epoch !== this.epoch) throw new RelayStopped();
         if (!(err && err.code === 'stopped')) {
           lastErr = err;
-          console.error(`Pi camera ${pageUrl} failed: ${err.message}`);
+          console.error(`${this.label} ${pageUrl} failed: ${err.message}`);
         }
         if (this.epoch === epoch) this.resetPeer();
         if (err && err.code === 'stopped') throw err;
       }
     }
     if (!this.stillCurrent(epoch)) throw new RelayStopped();
-    throw lastErr || new Error('Pi camera unreachable');
+    throw lastErr || new Error(`${this.label} unreachable`);
   }
 
   stillCurrent(epoch) {
@@ -209,33 +219,34 @@ class PiCameraRelay {
     await pc.setLocalDescription(offer);
     const local = pc.localDescription && pc.localDescription.sdp;
     if (!local || !local.includes('a=candidate')) {
-      throw new Error('Pi camera WebRTC gathered no local candidates');
+      throw new Error(`${this.label} WebRTC gathered no local candidates`);
     }
 
-    const response = await fetch(whep, {
+    const response = await cameraRequest(whep, {
       method: 'POST',
       headers: { 'Content-Type': 'application/sdp' },
       body: local,
       signal: abortAfter(stopSignal, 4000),
+      timeoutMs: 4000,
     });
-    const answer = await response.text();
-    const location = response.headers.get('location');
+    const answer = response.text;
+    const location = response.headers.location;
     const sessionUrl = location ? new URL(location, whep).href : null;
     if (epoch !== this.epoch || this.pc !== pc) {
-      if (sessionUrl) fetch(sessionUrl, { method: 'DELETE' }).catch(() => {});
+      if (sessionUrl) cameraRequest(sessionUrl, { method: 'DELETE', timeoutMs: 2000 }).catch(() => {});
       throw new RelayStopped();
     }
     if (response.status !== 200 && response.status !== 201) {
-      throw new Error(`Pi camera WebRTC failed (${response.status})`);
+      throw new Error(`${this.label} WebRTC failed (${response.status})`);
     }
     if (sessionUrl) this.sessionUrl = sessionUrl;
 
     this.payloadTypes = h264PayloadTypes(answer);
     if (this.payloadTypes.size === 0) {
-      throw new Error('Pi camera is not sending H264');
+      throw new Error(`${this.label} is not sending H264`);
     }
     await pc.setRemoteDescription({ type: 'answer', sdp: answer });
-    await waitForMedia(pc, this.mediaArrived.promise, mediaTimeoutMs);
+    await waitForMedia(pc, this.mediaArrived.promise, mediaTimeoutMs, this.label);
   }
 
   onTrack(event) {
@@ -253,7 +264,7 @@ class PiCameraRelay {
       try {
         this.onRtp(rtp);
       } catch (err) {
-        console.error('Pi camera RTP error', err.message);
+        console.error(`${this.label} RTP error`, err.message);
       }
     });
     this.rtpUnsub = () => sub.unSubscribe();
@@ -280,13 +291,13 @@ class PiCameraRelay {
       this.stop();
       return;
     }
-    console.error('Pi camera WebRTC dropped, reconnecting');
+    console.error(`${this.label} WebRTC dropped, reconnecting`);
     this.resetPeer();
     this.ensureStarted().catch((err) => {
       if (!err || err.code === 'stopped') return;
-      console.error(`Pi camera relay failed: ${err.message}`);
+      console.error(`${this.label} relay failed: ${err.message}`);
       for (const ws of this.clients) {
-        this.sendText(ws, { type: 'error', message: publicError(err) });
+        this.sendText(ws, { type: 'error', message: publicError(err, this.label) });
       }
     });
   }
@@ -380,7 +391,7 @@ class PiCameraRelay {
       try { pc.close(); } catch { /* already closed */ }
     }
     if (sessionUrl) {
-      fetch(sessionUrl, { method: 'DELETE' }).catch(() => {});
+      cameraRequest(sessionUrl, { method: 'DELETE', timeoutMs: 2000 }).catch(() => {});
     }
   }
 
@@ -401,7 +412,7 @@ class PiCameraRelay {
     clearTimeout(this.stopTimer);
     this.stopTimer = null;
     this.resetPeer();
-    console.log('Pi camera relay stopped');
+    console.log(`${this.label} relay stopped`);
   }
 }
 
@@ -412,10 +423,96 @@ class RelayStopped extends Error {
   }
 }
 
-function publicError(err) {
-  const message = err && err.message ? err.message : 'Pi camera unreachable';
-  if (message.startsWith('Pi camera')) return message;
-  return 'Pi camera unreachable';
+function publicError(err, label = 'Pi camera') {
+  const message = err && err.message ? err.message : `${label} unreachable`;
+  if (message.startsWith(label)) return message;
+  const code = err && err.code ? ` (${err.code})` : '';
+  return `${label} unreachable${code}`;
+}
+
+function cameraRequest(urlString, options = {}) {
+  const method = options.method || 'GET';
+  const timeoutMs = options.timeoutMs || 4000;
+  const redirects = options.redirects || 0;
+  const signal = options.signal;
+  return new Promise((resolve, reject) => {
+    let url;
+    try {
+      url = new URL(urlString);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      reject(new Error('camera URL must be http or https'));
+      return;
+    }
+    const lib = url.protocol === 'https:' ? https : http;
+    const headers = Object.assign({}, options.headers || {});
+    if (options.body && headers['Content-Length'] == null && headers['content-length'] == null) {
+      headers['Content-Length'] = Buffer.byteLength(options.body);
+    }
+    let settled = false;
+    const settle = (err, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const req = lib.request(url, { method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location;
+        if (method === 'GET' && location && status >= 300 && status < 400 && redirects < 3) {
+          let next;
+          try {
+            next = new URL(location, url);
+          } catch (err) {
+            settle(err);
+            return;
+          }
+          if (next.host !== url.host) {
+            settle(null, { status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+            return;
+          }
+          settle(null, cameraRequest(next.href, {
+            method,
+            headers: options.headers,
+            signal,
+            timeoutMs,
+            redirects: redirects + 1,
+          }));
+          return;
+        }
+        settle(null, { status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+      });
+      res.on('error', (err) => settle(err));
+      res.on('close', () => {
+        if (!res.complete) settle(new Error('camera response closed'));
+      });
+    });
+    const timer = setTimeout(() => {
+      req.destroy(new Error('camera request timed out'));
+    }, timeoutMs);
+    const onAbort = () => req.destroy(new Error('camera request aborted'));
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    req.on('error', (err) => settle(err));
+    req.on('close', () => {
+      if (!settled) settle(new Error('camera request closed'));
+    });
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    if (options.body) req.write(options.body);
+    req.end();
+  });
 }
 
 function abortAfter(signal, ms) {
@@ -443,17 +540,18 @@ function deferred() {
 }
 
 function readerAnswers(pageUrl, signal) {
-  return fetch(pageUrl, { method: 'GET', signal: abortAfter(signal, 1500), redirect: 'manual' })
-    .then((response) => {
-      if (response.body && typeof response.body.cancel === 'function') {
-        response.body.cancel().catch(() => {});
-      }
-      return response.status >= 200 && response.status < 400;
-    })
-    .catch(() => false);
+  return cameraRequest(pageUrl, {
+    method: 'GET',
+    signal: abortAfter(signal, 4000),
+    timeoutMs: 4000,
+  }).then((response) => response.status >= 200 && response.status < 400)
+    .catch((err) => {
+      console.error(`camera reader ${pageUrl} failed: ${err.code || err.message}`);
+      return false;
+    });
 }
 
-function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
+function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000, label = 'Pi camera') {
   return new Promise((resolve, reject) => {
     let sub;
     let settled = false;
@@ -465,10 +563,10 @@ function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
       if (err) reject(err);
       else resolve();
     };
-    const timer = setTimeout(() => finish(new Error('Pi camera WebRTC timed out')), mediaTimeoutMs);
+    const timer = setTimeout(() => finish(new Error(`${label} WebRTC timed out`)), mediaTimeoutMs);
     if (firstPacket) firstPacket.then(() => finish());
     sub = pc.connectionStateChange.subscribe((state) => {
-      if (state === 'failed' || state === 'closed') finish(new Error('Pi camera WebRTC failed'));
+      if (state === 'failed' || state === 'closed') finish(new Error(`${label} WebRTC failed`));
     });
   });
 }
@@ -476,6 +574,7 @@ function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000) {
 module.exports = {
   PiCameraRelay,
   readerAnswers,
+  cameraRequest,
   whepUrl,
   h264PayloadTypes,
 };

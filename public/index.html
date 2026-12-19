@@ -222,7 +222,7 @@
   </style>
 </head>
 <body>
-  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-16 cam-relay2)</span></h1>
+  <h1>Robot Dashboard <span style="font-size:0.6em;color:#64748b;font-weight:400">(v2026-12-19 cam-open)</span></h1>
   <div class="grid" id="dashboard-grid">
     <!-- Map + RTK details combined -->
     <div class="card map-card" data-panel="map">
@@ -382,7 +382,7 @@
           <button data-action="share" title="Open on another device">↗</button>
         </span>
       </h2>
-      <img id="video-c920" alt="" style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;object-fit:contain;">
+      <video id="video-c920" muted autoplay playsinline style="width:100%;aspect-ratio:4/3;border:0;border-radius:8px;background:#000;display:block;object-fit:contain;"></video>
       <div class="raw" id="c920-info">Stopped</div>
     </div>
   </div>
@@ -724,136 +724,166 @@
       if (el) el.className = 'status ' + (ok ? 'ok' : 'bad');
     }
 
-    const C920_URL = '/cam/c920/';
-    let c920On = false;
-    let piSocket = null;
-    let piMuxer = null;
+    function createRelayPlayer(opts) {
+      let socket = null;
+      let muxer = null;
 
-    function stopPiPlayback() {
-      if (piSocket) {
-        piSocket.onclose = null;
-        piSocket.onerror = null;
-        piSocket.onmessage = null;
-        try { piSocket.close(); } catch (e) { /* already closed */ }
-        piSocket = null;
+      function stopPlayback() {
+        if (socket) {
+          socket.onclose = null;
+          socket.onerror = null;
+          socket.onmessage = null;
+          try { socket.close(); } catch (e) { /* already closed */ }
+          socket = null;
+        }
+        if (muxer) {
+          try { muxer.destroy(); } catch (e) { /* player already gone */ }
+          muxer = null;
+        }
+        const video = document.getElementById(opts.videoId);
+        if (video) {
+          try { video.pause(); } catch (e) { /* element reset */ }
+          video.removeAttribute('src');
+          video.load();
+        }
       }
-      if (piMuxer) {
-        try { piMuxer.destroy(); } catch (e) { /* player already gone */ }
-        piMuxer = null;
-      }
-      const video = document.getElementById('video-pi');
-      if (video) {
+
+      function openMuxer(video) {
+        if (muxer) {
+          try { muxer.destroy(); } catch (e) { /* player already gone */ }
+          muxer = null;
+        }
         try { video.pause(); } catch (e) { /* element reset */ }
         video.removeAttribute('src');
         video.load();
+        muxer = new JMuxer({
+          node: video,
+          mode: 'video',
+          flushingTime: 0,
+          fps: 30,
+          clearBuffer: true,
+          maxDelay: 500,
+        });
       }
-    }
 
-    function openPiMuxer(video) {
-      if (piMuxer) {
-        try { piMuxer.destroy(); } catch (e) { /* player already gone */ }
-        piMuxer = null;
+      function setToggle(on) {
+        const btn = document.querySelector(`.cam-toggle[data-cam="${opts.cam}"]`);
+        if (btn) btn.textContent = on ? '■' : '▶';
       }
-      try { video.pause(); } catch (e) { /* element reset */ }
-      video.removeAttribute('src');
-      video.load();
-      piMuxer = new JMuxer({
-        node: video,
-        mode: 'video',
-        flushingTime: 0,
-        fps: 30,
-        clearBuffer: true,
-        maxDelay: 500,
-      });
-    }
 
-    function startPi() {
-      stopPiPlayback();
-      const video = document.getElementById('video-pi');
-      const info = document.getElementById('pi-cam-info');
-      if (!video || !info) return;
-      info.textContent = 'Connecting…';
-      setCamStatus('pi-cam-status', true);
-      if (typeof JMuxer !== 'function') {
-        info.textContent = 'Video player failed to load';
-        setCamStatus('pi-cam-status', false);
-        return;
+      function failStart(info, message) {
+        stopPlayback();
+        if (info) info.textContent = message;
+        setCamStatus(opts.statusId, false);
+        setToggle(false);
       }
-      openPiMuxer(video);
-      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-      piSocket = new WebSocket(proto + location.host + '/cam/picam/live');
-      piSocket.binaryType = 'arraybuffer';
-      piSocket.onmessage = (ev) => {
-        if (typeof ev.data === 'string') {
-          let msg;
-          try { msg = JSON.parse(ev.data); } catch (e) { return; }
-          if (msg.type === 'error') {
-            info.textContent = msg.message || 'Pi camera error';
-            setCamStatus('pi-cam-status', false);
-          } else if (msg.type === 'reset') {
-            openPiMuxer(video);
-            info.textContent = 'Reconnecting…';
-          } else if (msg.type === 'live') {
-            info.textContent = 'Live';
+
+      function start() {
+        const video = document.getElementById(opts.videoId);
+        const info = document.getElementById(opts.infoId);
+        try {
+          stopPlayback();
+          if (!video || !info) return false;
+          info.textContent = 'Connecting…';
+          setCamStatus(opts.statusId, true);
+          if (typeof JMuxer !== 'function') {
+            failStart(info, 'Video player failed to load');
+            return false;
           }
-          return;
+          openMuxer(video);
+        } catch (e) {
+          failStart(info, 'Video player failed to load');
+          return false;
         }
-        if (piMuxer) piMuxer.feed({ video: new Uint8Array(ev.data) });
-        const play = video.play();
-        if (play && play.catch) play.catch(() => {});
-        if (info.textContent !== 'Live') info.textContent = 'Live';
-      };
-      piSocket.onerror = () => {
-        info.textContent = 'Pi camera connection failed';
-        setCamStatus('pi-cam-status', false);
-      };
-      piSocket.onclose = () => {
-        if (info.textContent === 'Live') {
-          info.textContent = 'Pi camera disconnected';
-          setCamStatus('pi-cam-status', false);
-        } else if (info.textContent === 'Connecting…') {
-          info.textContent = 'Pi camera unavailable';
-          setCamStatus('pi-cam-status', false);
+        const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+        try {
+          socket = new WebSocket(proto + location.host + opts.livePath);
+        } catch (e) {
+          failStart(info, opts.failText);
+          return false;
         }
-      };
-    }
-
-    function stopPi() {
-      stopPiPlayback();
-      const info = document.getElementById('pi-cam-info');
-      if (info) info.textContent = 'Stopped';
-      setCamStatus('pi-cam-status', false);
-    }
-
-    function startC920() {
-      const img = document.getElementById('video-c920');
-      const info = document.getElementById('c920-info');
-      if (!img) return;
-      c920On = true;
-      info.textContent = 'Loading…';
-      setCamStatus('c920-status', true);
-      img.onload = () => { if (c920On && info) info.textContent = 'Live'; };
-      img.onerror = () => {
-        if (!c920On) return;
-        info.textContent = 'C920 unreachable';
-        setCamStatus('c920-status', false);
-      };
-      img.src = '';
-      img.src = C920_URL;
-    }
-
-    function stopC920() {
-      c920On = false;
-      const img = document.getElementById('video-c920');
-      const info = document.getElementById('c920-info');
-      if (img) {
-        img.onload = null;
-        img.onerror = null;
-        img.removeAttribute('src');
+        socket.binaryType = 'arraybuffer';
+        socket.onmessage = (ev) => {
+          if (typeof ev.data === 'string') {
+            let msg;
+            try { msg = JSON.parse(ev.data); } catch (e) { return; }
+            if (msg.type === 'error') {
+              info.textContent = msg.message || opts.failText;
+              setCamStatus(opts.statusId, false);
+              setToggle(false);
+            } else if (msg.type === 'reset') {
+              try {
+                openMuxer(video);
+                info.textContent = 'Reconnecting…';
+              } catch (e) {
+                failStart(info, 'Video player failed to load');
+              }
+            } else if (msg.type === 'live') {
+              info.textContent = 'Live';
+              setToggle(true);
+            }
+            return;
+          }
+          if (muxer) muxer.feed({ video: new Uint8Array(ev.data) });
+          const play = video.play();
+          if (play && play.catch) play.catch(() => {});
+          if (info.textContent !== 'Live') info.textContent = 'Live';
+        };
+        socket.onerror = () => {
+          info.textContent = opts.failText;
+          setCamStatus(opts.statusId, false);
+          setToggle(false);
+        };
+        socket.onclose = () => {
+          if (info.textContent === 'Live') {
+            info.textContent = opts.dropText;
+            setCamStatus(opts.statusId, false);
+            setToggle(false);
+          } else if (info.textContent === 'Connecting…') {
+            info.textContent = opts.missText;
+            setCamStatus(opts.statusId, false);
+            setToggle(false);
+          }
+        };
+        return true;
       }
-      if (info) info.textContent = 'Stopped';
-      setCamStatus('c920-status', false);
+
+      function stop() {
+        stopPlayback();
+        const info = document.getElementById(opts.infoId);
+        if (info) info.textContent = 'Stopped';
+        setCamStatus(opts.statusId, false);
+        setToggle(false);
+      }
+
+      return { start, stop };
     }
+
+    const piPlayer = createRelayPlayer({
+      cam: 'pi_cam',
+      videoId: 'video-pi',
+      infoId: 'pi-cam-info',
+      statusId: 'pi-cam-status',
+      livePath: '/cam/picam/live',
+      failText: 'Pi camera connection failed',
+      dropText: 'Pi camera disconnected',
+      missText: 'Pi camera unavailable',
+    });
+    const c920Player = createRelayPlayer({
+      cam: 'c920',
+      videoId: 'video-c920',
+      infoId: 'c920-info',
+      statusId: 'c920-status',
+      livePath: '/cam/c920/live',
+      failText: 'C920 connection failed',
+      dropText: 'C920 disconnected',
+      missText: 'C920 unavailable',
+    });
+
+    function startPi() { return piPlayer.start(); }
+    function stopPi() { piPlayer.stop(); }
+    function startC920() { return c920Player.start(); }
+    function stopC920() { c920Player.stop(); }
 
     document.querySelectorAll('.cam-toggle').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -862,11 +892,11 @@
         const src = btn.dataset.cam;
         const isOn = btn.textContent === '■';
         if (src === 'c920') {
-          if (isOn) { stopC920(); btn.textContent = '▶'; }
-          else { startC920(); btn.textContent = '■'; }
+          if (isOn) stopC920();
+          else btn.textContent = startC920() ? '■' : '▶';
         } else if (src === 'pi_cam') {
-          if (isOn) { stopPi(); btn.textContent = '▶'; }
-          else { startPi(); btn.textContent = '■'; }
+          if (isOn) stopPi();
+          else btn.textContent = startPi() ? '■' : '▶';
         }
       });
     });
@@ -971,6 +1001,19 @@
         }, 80); // debounce
       });
     }
+
+    function armCamera(cam, start) {
+      const btn = document.querySelector(`.cam-toggle[data-cam="${cam}"]`);
+      let started = false;
+      try {
+        started = start();
+      } catch (e) {
+        started = false;
+      }
+      if (btn) btn.textContent = started ? '■' : '▶';
+    }
+    if (!only || only === 'pi-cam') armCamera('pi_cam', startPi);
+    if (!only || only === 'c920') armCamera('c920', startC920);
   </script>
 </body>
 </html>
