@@ -1,3 +1,5 @@
+const http = require('http');
+const https = require('https');
 const { RTCPeerConnection, useH264 } = require('werift');
 const { WebSocketServer } = require('ws');
 const { H264Depacketizer, RtpReorder, annexB, nalType } = require('./h264-depacketizer');
@@ -146,7 +148,6 @@ class PiCameraRelay {
       if (epoch !== this.epoch) throw new RelayStopped();
       if (!answers) {
         console.error(`${this.label} ${pageUrl} did not answer`);
-        continue;
       }
       console.log(`${this.label} relay connecting to ${whep}`);
       try {
@@ -221,17 +222,18 @@ class PiCameraRelay {
       throw new Error(`${this.label} WebRTC gathered no local candidates`);
     }
 
-    const response = await fetch(whep, {
+    const response = await cameraRequest(whep, {
       method: 'POST',
       headers: { 'Content-Type': 'application/sdp' },
       body: local,
       signal: abortAfter(stopSignal, 4000),
+      timeoutMs: 4000,
     });
-    const answer = await response.text();
-    const location = response.headers.get('location');
+    const answer = response.text;
+    const location = response.headers.location;
     const sessionUrl = location ? new URL(location, whep).href : null;
     if (epoch !== this.epoch || this.pc !== pc) {
-      if (sessionUrl) fetch(sessionUrl, { method: 'DELETE' }).catch(() => {});
+      if (sessionUrl) cameraRequest(sessionUrl, { method: 'DELETE', timeoutMs: 2000 }).catch(() => {});
       throw new RelayStopped();
     }
     if (response.status !== 200 && response.status !== 201) {
@@ -389,7 +391,7 @@ class PiCameraRelay {
       try { pc.close(); } catch { /* already closed */ }
     }
     if (sessionUrl) {
-      fetch(sessionUrl, { method: 'DELETE' }).catch(() => {});
+      cameraRequest(sessionUrl, { method: 'DELETE', timeoutMs: 2000 }).catch(() => {});
     }
   }
 
@@ -424,7 +426,82 @@ class RelayStopped extends Error {
 function publicError(err, label = 'Pi camera') {
   const message = err && err.message ? err.message : `${label} unreachable`;
   if (message.startsWith(label)) return message;
-  return `${label} unreachable`;
+  const code = err && err.code ? ` (${err.code})` : '';
+  return `${label} unreachable${code}`;
+}
+
+function cameraRequest(urlString, options = {}) {
+  const method = options.method || 'GET';
+  const timeoutMs = options.timeoutMs || 4000;
+  const redirects = options.redirects || 0;
+  const signal = options.signal;
+  return new Promise((resolve, reject) => {
+    let url;
+    try {
+      url = new URL(urlString);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      reject(new Error('camera URL must be http or https'));
+      return;
+    }
+    const lib = url.protocol === 'https:' ? https : http;
+    const headers = Object.assign({}, options.headers || {});
+    if (options.body && headers['Content-Length'] == null && headers['content-length'] == null) {
+      headers['Content-Length'] = Buffer.byteLength(options.body);
+    }
+    const req = lib.request(url, { method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location;
+        if (method === 'GET' && location && status >= 300 && status < 400 && redirects < 3) {
+          let next;
+          try {
+            next = new URL(location, url);
+          } catch (err) {
+            reject(err);
+            return;
+          }
+          if (next.host !== url.host) {
+            resolve({ status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+            return;
+          }
+          resolve(cameraRequest(next.href, {
+            method,
+            headers: options.headers,
+            signal,
+            timeoutMs,
+            redirects: redirects + 1,
+          }));
+          return;
+        }
+        resolve({ status, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+      });
+    });
+    const timer = setTimeout(() => {
+      req.destroy(new Error('camera request timed out'));
+    }, timeoutMs);
+    const onAbort = () => req.destroy(new Error('camera request aborted'));
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    };
+    req.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
+    req.on('close', cleanup);
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
+    if (options.body) req.write(options.body);
+    req.end();
+  });
 }
 
 function abortAfter(signal, ms) {
@@ -452,14 +529,15 @@ function deferred() {
 }
 
 function readerAnswers(pageUrl, signal) {
-  return fetch(pageUrl, { method: 'GET', signal: abortAfter(signal, 1500), redirect: 'manual' })
-    .then((response) => {
-      if (response.body && typeof response.body.cancel === 'function') {
-        response.body.cancel().catch(() => {});
-      }
-      return response.status >= 200 && response.status < 400;
-    })
-    .catch(() => false);
+  return cameraRequest(pageUrl, {
+    method: 'GET',
+    signal: abortAfter(signal, 4000),
+    timeoutMs: 4000,
+  }).then((response) => response.status >= 200 && response.status < 400)
+    .catch((err) => {
+      console.error(`camera reader ${pageUrl} failed: ${err.code || err.message}`);
+      return false;
+    });
 }
 
 function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000, label = 'Pi camera') {
@@ -485,6 +563,7 @@ function waitForMedia(pc, firstPacket, mediaTimeoutMs = 12000, label = 'Pi camer
 module.exports = {
   PiCameraRelay,
   readerAnswers,
+  cameraRequest,
   whepUrl,
   h264PayloadTypes,
 };

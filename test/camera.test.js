@@ -12,8 +12,8 @@ const {
 const { H264Depacketizer, RtpReorder, annexB } = require('../h264-depacketizer');
 const { PiCameraRelay, readerAnswers, whepUrl, h264PayloadTypes } = require('../pi-relay');
 
-const PI = 'http://100.109.182.59:8889/picam/';
-const C920 = 'http://100.109.182.59:8889/c920/';
+const PI = 'http://100.109.182.59:8889/picam';
+const C920 = 'http://100.109.182.59:8889/c920';
 
 test('defaults are the given WebRTC camera URLs', () => {
   assert.deepEqual(DEFAULT_PI_CAM_UPSTREAMS, [PI]);
@@ -25,6 +25,7 @@ test('defaults are the given WebRTC camera URLs', () => {
   assert.deepEqual(piCamUpstreams('ftp://example.invalid/picam/'), [PI]);
   assert.equal(whepUrl(PI), 'http://100.109.182.59:8889/picam/whep');
   assert.equal(whepUrl(C920), 'http://100.109.182.59:8889/c920/whep');
+  assert.equal(whepUrl('http://100.109.182.59:8889/picam/'), 'http://100.109.182.59:8889/picam/whep');
 });
 
 test('an invalid camera upstream does not throw while the relay loads', async () => {
@@ -54,16 +55,25 @@ test('the page plays both cameras through same-origin websockets', () => {
 
 test('camera reader probe accepts only a page that answers', async () => {
   const server = http.createServer((req, res) => {
+    if (req.url === '/picam' || req.url === '/c920') {
+      res.writeHead(302, { Location: `${req.url}/` });
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end('<html>camera</html>');
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
+  const realFetch = global.fetch;
   try {
+    global.fetch = undefined;
+    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/picam`), true);
+    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/c920`), true);
     assert.equal(await readerAnswers(`http://127.0.0.1:${port}/picam/`), true);
-    assert.equal(await readerAnswers(`http://127.0.0.1:${port}/c920/`), true);
-    assert.equal(await readerAnswers('http://127.0.0.1:9/picam/'), false);
+    assert.equal(await readerAnswers('http://127.0.0.1:9/picam'), false);
   } finally {
+    global.fetch = realFetch;
     server.close();
   }
 });
